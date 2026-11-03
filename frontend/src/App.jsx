@@ -15,18 +15,18 @@ function RepoRow({ repo, rank }) {
           <span className="font-mono text-sm text-[var(--ink)]">{pad2(rank)}</span>
         )}
       </div>
-      <div className="col-span-6 min-w-0">
-        <a href={repo.url} target="_blank" rel="noreferrer" className="font-semibold text-[var(--ink)] truncate block">
+      <div className="col-span-8 min-w-0">
+        <a href={repo.url} target="_blank" rel="noreferrer" title={repo.fullName} className="font-semibold text-[var(--ink)] truncate block">
           {repo.fullName}
         </a>
-        <p className="text-sm text-[var(--ink)]/60 truncate">{repo.description || 'No description'}</p>
+        <p title={repo.description} className="text-sm text-[var(--ink)]/60 truncate">{repo.description || 'No description'}</p>
       </div>
       <div className="col-span-2 min-w-0">
         <span className="text-xs px-2 py-0.5 border border-[var(--hairline)] text-[var(--ink)]">
           {repo.category}
         </span>
       </div>
-      <div className="col-span-3 text-right font-mono text-[var(--ink)] [font-variant-numeric:tabular-nums]">{repo.stars.toLocaleString()}</div>
+      <div className="col-span-2 text-right font-mono text-[var(--ink)] [font-variant-numeric:tabular-nums]">{repo.stars.toLocaleString()}</div>
     </div>
   );
 }
@@ -40,8 +40,13 @@ export default function App() {
   const [fetching, setFetching] = useState(false);
   const [fetchMsg, setFetchMsg] = useState('');
   const [cooldown, setCooldown] = useState(0);
+  const [query, setQuery] = useState('');
+  const [searchMode, setSearchMode] = useState(false);
+  const [searchData, setSearchData] = useState(null);
+  const [searching, setSearching] = useState(false);
   const abortRef = useRef(null);
   const tickRef = useRef(null);
+  const debounceRef = useRef(null);
 
   const load = () => {
     // New request supersedes any in-flight one; in-flight is aborted by ref.
@@ -69,7 +74,7 @@ export default function App() {
 
   const startCooldown = () => {
     clearInterval(tickRef.current);
-    setCooldown(30);
+    setCooldown(60);
     tickRef.current = setInterval(() => {
       setCooldown((c) => {
         if (c <= 1) { clearInterval(tickRef.current); return 0; }
@@ -77,6 +82,28 @@ export default function App() {
       });
     }, 1000);
   };
+
+  // Debounced by the input's onChange (500ms); visits /api/search once per pause.
+  const runSearch = (v) => {
+    const t = v.trim();
+    if (!t) { setSearchMode(false); setSearchData(null); return; }
+    setSearching(true);
+    fetch('/api/search?q=' + encodeURIComponent(t))
+      .then(async (r) => {
+        if (!r.ok) {
+          let msg = `HTTP ${r.status}`;
+          try { const j = await r.json(); if (j.error) msg = j.error; } catch { /* html/plain body → keep HTTP status */ }
+          throw new Error(msg);
+        }
+        return r.json();
+      })
+      .then((d) => { setSearchData(d); setSearchMode(true); })
+      .catch((e) => setFetchMsg(`Search: ${e.message}`))
+      .finally(() => setSearching(false));
+  };
+
+  // Back to leaderboard keeps the query text in the input.
+  const clearSearch = () => { setSearchMode(false); setSearchData(null); };
 
   const fetchRepos = async () => {
     setFetching(true);
@@ -125,6 +152,21 @@ export default function App() {
             </button>
           ))}
           <div className="flex-1" />
+          <input
+            value={query}
+            placeholder="Search a repo…"
+            onChange={(e) => {
+              const v = e.target.value;
+              setQuery(v);
+              clearTimeout(debounceRef.current);
+              debounceRef.current = setTimeout(() => runSearch(v), 500);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') { clearTimeout(debounceRef.current); setQuery(''); runSearch(''); }
+            }}
+            className="px-3 py-1.5 text-sm border border-[var(--hairline)] bg-transparent w-48 md:w-56"
+            aria-label="Search repositories"
+          />
           <button
             onClick={fetchRepos}
             disabled={fetching || cooldown > 0}
@@ -140,21 +182,41 @@ export default function App() {
         {/* table */}
         <div className="mt-8 grid grid-cols-12 gap-3 px-4 py-2 border-b border-[var(--hairline)] text-[10px] uppercase tracking-widest text-[var(--ink)]/60">
           <div className="col-span-1">#</div>
-          <div className="col-span-6">Repository</div>
+          <div className="col-span-8">Repository</div>
           <div className="col-span-2">Category</div>
-          <div className="col-span-3 text-right">Stars</div>
+          <div className="col-span-2 text-right">Stars</div>
         </div>
 
         {loading && <div className="py-12 text-center text-sm text-[var(--ink)]/50">Loading…</div>}
+        {searching && <div className="py-12 text-center text-sm text-[var(--ink)]/50">Loading…</div>}
         {error && <div className="py-12 text-center text-sm text-red-700">{error}</div>}
-        {!loading && !error && data.repos.length === 0 && (
-          <div className="py-12 text-center text-sm text-[var(--ink)]/50">No data yet. Fetch repositories.</div>
+        {searchMode && searchData ? (
+          <>
+            <button
+              onClick={clearSearch}
+              className="mt-4 mb-2 text-xs underline text-[var(--ink)]/70 hover:text-[var(--ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
+            >
+              ← Back to leaderboard
+            </button>
+            {searchData.repos.length === 0 && (
+              <div className="py-12 text-center text-sm text-[var(--ink)]/50">No repos match “{query.trim()}”.</div>
+            )}
+            {searchData.repos.map((repo, i) => (
+              <RepoRow key={repo.id} repo={repo} rank={i + 1} />
+            ))}
+          </>
+        ) : (
+          <>
+            {!loading && !error && data.repos.length === 0 && (
+              <div className="py-12 text-center text-sm text-[var(--ink)]/50">No data yet. Fetch repositories.</div>
+            )}
+            {!loading && !error && data.repos.map((repo, i) => (
+              <RepoRow key={repo.id} repo={repo} rank={(page - 1) * 20 + i + 1} />
+            ))}
+          </>
         )}
-        {!loading && !error && data.repos.map((repo, i) => (
-          <RepoRow key={repo.id} repo={repo} rank={(page - 1) * 20 + i + 1} />
-        ))}
 
-        {data.totalPages > 1 && (
+        {!searchMode && data.totalPages > 1 && (
           <div className="flex items-center justify-between mt-6 pt-6 border-t border-[var(--hairline)] text-sm">
             <button
               disabled={page <= 1}
