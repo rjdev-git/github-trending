@@ -41,6 +41,7 @@ self.addEventListener('fetch', (e) => {
         const res = await fetch(request);
         // Only cache good responses; never let a 404/500 page become the
         // offline fallback.
+        // shortcut: all navigations share the '/' cache key; revisit if a second SPA route ever exists
         if (res.ok) cache.put('/', res.clone());
         return res;
       } catch {

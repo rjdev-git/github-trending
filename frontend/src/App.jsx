@@ -1,5 +1,4 @@
-import { useEffect, useState } from 'react';
-import { computeStats } from './stats.js';
+import { useEffect, useRef, useState } from 'react';
 
 const WINDOWS = [
   { label: '24H', key: '24h' },
@@ -15,7 +14,7 @@ function StatCell({ label, value }) {
   return (
     <div className="p-6 md:p-8">
       <div className="text-[10px] md:text-xs uppercase tracking-widest text-[#FAF9F6]/60">{label}</div>
-      <div className="mt-2 font-mono text-2xl md:text-4xl text-[#FAF9F6] truncate">{value}</div>
+      <div className="mt-2 font-mono text-2xl md:text-4xl text-[#FAF9F6] truncate [font-variant-numeric:tabular-nums]">{value}</div>
     </div>
   );
 }
@@ -44,8 +43,8 @@ function RepoRow({ repo, rank }) {
           {repo.category}
         </span>
       </div>
-      <div className="col-span-2 text-right font-mono text-[var(--ink)]">{repo.stars.toLocaleString()}</div>
-      <div className="col-span-2 text-right font-mono">
+      <div className="col-span-2 text-right font-mono text-[var(--ink)] [font-variant-numeric:tabular-nums]">{repo.stars.toLocaleString()}</div>
+      <div className="col-span-2 text-right font-mono [font-variant-numeric:tabular-nums]">
         {positive ? (
           <span className="inline-block bg-[var(--lime)] px-2 py-0.5 text-[var(--ink)]">
             +{delta.toLocaleString()}
@@ -74,28 +73,40 @@ export default function App() {
   const [error, setError] = useState(null);
   const [fetching, setFetching] = useState(false);
   const [fetchMsg, setFetchMsg] = useState('');
-
-  useEffect(() => { setPage(1); }, [windowKey, category]);
+  const abortRef = useRef(null);
 
   const load = () => {
+    // New request supersedes any in-flight one; in-flight is aborted by ref.
+    const mine = new AbortController();
+    const prev = abortRef.current;
+    abortRef.current = mine;
+    if (prev) prev.abort();
     setLoading(true);
     setError(null);
-    fetch(`/api/trending?window=${windowKey}&category=${encodeURIComponent(category)}&limit=100&page=${page}&pageSize=20`)
+    fetch(`/api/trending?window=${windowKey}&category=${encodeURIComponent(category)}&limit=100&page=${page}&pageSize=20`, { signal: mine.signal })
       .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then((d) => setData(d))
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
+      .catch((e) => { if (e.name !== 'AbortError') setError(e.message); })
+      .finally(() => { if (abortRef.current === mine) setLoading(false); });
   };
 
-  useEffect(() => { load(); }, [windowKey, category, page]);
+  // load() already aborts any in-flight request via abortRef; cleanup covers unmount.
+  useEffect(() => {
+    load();
+    return () => abortRef.current?.abort();
+  }, [windowKey, category, page]);
 
   const fetchRepos = async () => {
     setFetching(true);
     setFetchMsg('Fetching repositories…');
     try {
       const r = await fetch('/api/fetch', { method: 'POST' });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'Failed');
+      if (!r.ok) {
+        let msg = `HTTP ${r.status}`;
+        try { const j = await r.json(); if (j.error) msg = j.error; } catch { /* html/plain body → keep HTTP status */ }
+        throw new Error(msg);
+      }
+      await r.json();
       setFetchMsg('Done. Refreshing…');
       load();
     } catch (e) {
@@ -105,7 +116,7 @@ export default function App() {
     }
   };
 
-  const stats = computeStats(data.repos, data.total);
+  const s = data.stats || { gained: 0, topName: null, avg: '0.0' };
   const activeWindow = WINDOWS.find((w) => w.key === windowKey)?.label || '';
 
   return (
@@ -125,13 +136,13 @@ export default function App() {
           </div>
         </div>
         {fetchMsg && (
-          <div className="max-w-6xl mx-auto px-6 pb-3 text-xs text-[var(--ink)]/60">{fetchMsg}</div>
+          <div role="status" aria-live="polite" className="max-w-6xl mx-auto px-6 pb-3 text-xs text-[var(--ink)]/60">{fetchMsg}</div>
         )}
       </header>
 
       <main className="max-w-6xl mx-auto px-6 py-10">
         <span className="text-xs uppercase tracking-widest text-[var(--ink)]/60">02 — Last 24h/7d/30d star velocity</span>
-        <h1 className="mt-3 text-5xl md:text-7xl font-bold tracking-tight leading-[1.05]">
+        <h1 className="mt-3 text-5xl md:text-7xl font-bold tracking-tight leading-[1.05] [text-wrap:balance]">
           The fastest-growing GitHub repos, ranked by{' '}
           <span className="bg-[var(--lime)] px-2">momentum</span>
         </h1>
@@ -140,14 +151,14 @@ export default function App() {
         <section aria-label="Stats" className="mt-10 bg-[var(--panel)] rounded-none">
           <div className="p-6 md:px-8 md:pt-8 md:pb-0">
             <span className="text-[10px] md:text-xs uppercase tracking-widest text-[#FAF9F6]/60">
-              Stats — {activeWindow} window
+              Stats — {activeWindow}{category !== 'All' ? ` · ${category}` : ''} window
             </span>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 divide-x divide-y md:divide-y-0 divide-[rgba(255,255,255,0.15)] border-t border-[rgba(255,255,255,0.15)]">
-            <StatCell label="Tracked" value={stats.tracked.toLocaleString()} />
-            <StatCell label={`Stars gained (${activeWindow})`} value={stats.gained.toLocaleString()} />
-            <StatCell label="Top mover" value={stats.top ? stats.top.fullName : '—'} />
-            <StatCell label="Avg +" value={stats.avg} />
+            <StatCell label="Tracked" value={data.total.toLocaleString()} />
+            <StatCell label={`Stars gained (${activeWindow})`} value={s.gained.toLocaleString()} />
+            <StatCell label="Top mover" value={s.topName || '—'} />
+            <StatCell label="Avg +" value={s.avg} />
           </div>
         </section>
 
@@ -156,7 +167,7 @@ export default function App() {
           {WINDOWS.map((w) => (
             <button
               key={w.key}
-              onClick={() => setWindowKey(w.key)}
+              onClick={() => { setWindowKey(w.key); setPage(1); }}
               aria-pressed={windowKey === w.key}
               className={`px-4 py-1.5 text-xs font-bold uppercase tracking-widest transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black ${
                 windowKey === w.key
@@ -172,7 +183,7 @@ export default function App() {
           {CATEGORIES.map((c, i) => (
             <button
               key={c}
-              onClick={() => setCategory(c)}
+              onClick={() => { setCategory(c); setPage(1); }}
               aria-pressed={category === c}
               className={`px-3 py-1 text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black ${
                 category === c

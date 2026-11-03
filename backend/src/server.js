@@ -5,6 +5,7 @@ const Fastify = require('fastify');
 const cors = require('@fastify/cors');
 const fastifyStatic = require('@fastify/static');
 const { initDb, query, get } = require('./db');
+const { panelStats } = require('./panelStats');
 const { spawn } = require('child_process');
 
 const WINDOWS = { '24h': 24, '7d': 168, '30d': 720 };
@@ -15,13 +16,8 @@ const app = Fastify({ logger: true });
 async function computeTrending(windowHours, limit, category) {
     const cutoff = new Date(Date.now() - windowHours * 3600000).toISOString();
 
-    let sql = 'SELECT * FROM repositories';
-    const params = [];
-    if (category && category !== 'All') {
-        sql += ' WHERE category = ?';
-        params.push(category);
-    }
-    const repos = await query(sql, params);
+    // Query the full repo list: panel stats must be window-wide (unfiltered).
+    const repos = await query('SELECT * FROM repositories', []);
 
     const results = [];
     for (const repo of repos) {
@@ -58,7 +54,14 @@ async function computeTrending(windowHours, limit, category) {
         if (b.momentum !== a.momentum) return b.momentum - a.momentum;
         return b.stars - a.stars;
     });
-    return results.slice(0, limit);
+
+    // Window-wide panel stats, from the unfiltered list, before category filter.
+    const stats = panelStats(results);
+
+    const filtered = category && category !== 'All'
+        ? results.filter((r) => r.category === category)
+        : results;
+    return { repos: filtered.slice(0, limit), stats };
 }
 
 async function main() {
@@ -107,10 +110,10 @@ async function main() {
         const page = Math.max(Number(req.query.page) || 1, 1);
         const pageSize = Math.min(Number(req.query.pageSize) || 20, 100);
 
-        const all = await computeTrending(windowHours, limit, category);
-        const total = all.length;
+        const { repos, stats } = await computeTrending(windowHours, limit, category);
+        const total = repos.length;
         const start = (page - 1) * pageSize;
-        const repos = all.slice(start, start + pageSize);
+        const pageRepos = repos.slice(start, start + pageSize);
 
         return {
             window: windowKey,
@@ -120,7 +123,8 @@ async function main() {
             page,
             pageSize,
             totalPages: Math.ceil(total / pageSize),
-            repos,
+            repos: pageRepos,
+            stats,
         };
     });
 
