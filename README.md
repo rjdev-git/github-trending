@@ -57,19 +57,24 @@ Ranks GitHub repositories by **star velocity** (stars gained over a time window)
    npm install -g pm2
    pm2 start src/server.js --name github-trending-api
    ```
+   The backend serves `frontend/dist/` itself, so one process serves
+   the app, the PWA files and `/api/*` on the same origin.
 
-5. **Serve the frontend**
-   - Static host (Nginx, Apache, Vercel, Netlify): point document root to `frontend/dist/`.
+5. **Alternative: separate static host**
+   - Static host (Nginx, Vercel, Netlify): point document root to `frontend/dist/`.
    - Configure a reverse proxy so `/api/*` requests reach the backend (port 3001).
    - Example Nginx:
      ```nginx
      server {
        listen 80;
        root /var/www/github-trending/frontend/dist;
+       types { application/manifest+json webmanifest; } # so Chrome accepts the PWA manifest
        location / { try_files $uri $uri/ /index.html; }
        location /api/ { proxy_pass http://127.0.0.1:3001; }
      }
      ```
+     Check the MIME type right after deploy: `curl -I https://<host>/manifest.webmanifest` must say `application/manifest+json`, and `curl -I https://<host>/sw.js` must say `application/javascript`.
+   - Shared cPanel hosting (e.g. Jagoan Hosting): cPanel → Setup Node.js App, Node 22+, startup file `backend/src/server.js`, with `package.json` + `package-lock.json` moved to the Application root (the selector manages `node_modules` there; modules resolve from `backend/` by folder walk-up). App URL at your domain root. Use the single-process mode above; put `GITHUB_TOKEN` in the app's environment variables, and schedule the worker with cPanel Cron (`node backend/src/worker.js`, using the node binary path shown in the Node.js App page).
 
 6. **Seed data**
    ```bash
@@ -108,5 +113,21 @@ npm run build          # production build
 - `GET /api/categories` — list of categories
 - `GET /api/trending?window=24h&category=All&limit=100&page=1&pageSize=20`
 - `POST /api/fetch` — run the worker (crawl + snapshot)
+
+## PWA (offline)
+
+The frontend is an installable PWA in production builds. `frontend/public/` holds
+the manifest, icon and hand-written service worker; online traffic is always
+network-first, so cached data only shows when the device is offline. Old asset
+cache entries are pruned automatically on each activation (newest 20 kept).
+
+Smoke check after deploy (DevTools → Network → Offline → reload):
+
+1. The app shell (HTML, CSS, JS) still loads from cache.
+2. The first page of the last-fetched rankings still renders from the cached
+   `/api/trending` response.
+3. Going back online shows fresh data again.
+4. If anything failed to register, `SW registration failed` appears in the
+   console (see `frontend/src/main.jsx`).
 EOF
 echo done

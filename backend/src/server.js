@@ -3,6 +3,7 @@ require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') }
 const path = require('path');
 const Fastify = require('fastify');
 const cors = require('@fastify/cors');
+const fastifyStatic = require('@fastify/static');
 const { initDb, query, get } = require('./db');
 const { spawn } = require('child_process');
 
@@ -65,6 +66,17 @@ async function main() {
     await app.register(cors, { origin: true });
 
     app.get('/api/health', async () => ({ ok: true }));
+
+    // Serve the built frontend (single-origin deploy, e.g. cPanel/Passenger).
+    const distDir = path.join(__dirname, '..', '..', 'frontend', 'dist');
+    app.register(fastifyStatic, { root: distDir });
+    app.setNotFoundHandler((req, reply) => {
+        if (req.raw.url && req.raw.url.startsWith('/api/')) {
+            reply.code(404).send({ error: 'not found' });
+        } else {
+            reply.sendFile('index.html');
+        }
+    });
 
     app.get('/api/categories', async () => ({ categories: VALID_CATEGORIES }));
 
