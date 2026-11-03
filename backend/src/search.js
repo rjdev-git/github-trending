@@ -59,7 +59,7 @@ async function saveRepos(items) {
             category: classify(r),
         };
         await upsertRepo(repo);
-        await insertSnapshot(repo.id, r.stargazers_count);
+        await insertSnapshot(repo.id, Number(r.stargazers_count) || 0);
         saved++;
     }
     return saved;

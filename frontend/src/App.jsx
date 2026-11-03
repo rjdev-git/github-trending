@@ -69,8 +69,8 @@ export default function App() {
     return () => abortRef.current?.abort();
   }, [category, page]);
 
-  // Cleanup the cooldown timer on unmount.
-  useEffect(() => () => clearInterval(tickRef.current), []);
+  // Cleanup the cooldown + debounce timers on unmount.
+  useEffect(() => () => { clearInterval(tickRef.current); clearTimeout(debounceRef.current); }, []);
 
   const startCooldown = () => {
     clearInterval(tickRef.current);
@@ -98,7 +98,7 @@ export default function App() {
         return r.json();
       })
       .then((d) => { setSearchData(d); setSearchMode(true); })
-      .catch((e) => setFetchMsg(`Search: ${e.message}`))
+      .catch((e) => { setSearchData(null); setFetchMsg(`Search: ${e.message}`); })
       .finally(() => setSearching(false));
   };
 
@@ -140,7 +140,7 @@ export default function App() {
           {CATEGORIES.map((c, i) => (
             <button
               key={c}
-              onClick={() => { setCategory(c); setPage(1); }}
+              onClick={() => { setCategory(c); setPage(1); clearSearch(); }}
               aria-pressed={category === c}
               className={`px-3 py-1 text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black ${
                 category === c
@@ -187,8 +187,7 @@ export default function App() {
           <div className="col-span-2 text-right">Stars</div>
         </div>
 
-        {loading && <div className="py-12 text-center text-sm text-[var(--ink)]/50">Loading…</div>}
-        {searching && <div className="py-12 text-center text-sm text-[var(--ink)]/50">Loading…</div>}
+        {(loading || searching) && <div className="py-12 text-center text-sm text-[var(--ink)]/50">Loading…</div>}
         {error && <div className="py-12 text-center text-sm text-red-700">{error}</div>}
         {searchMode && searchData ? (
           <>

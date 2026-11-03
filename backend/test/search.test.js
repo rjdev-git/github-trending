@@ -92,6 +92,58 @@ test('route: cache hit short-circuits, cooldown is per time not per query', asyn
   await app.close();
 });
 
+test('route: failed search 502s AND consumes the 5s cooldown', async () => {
+  await initDb();
+  search.clearCache();
+  search.markSearched(0);
+  const app = await build();
+
+  let calls = 0;
+  search.searchOnGitHub = async () => { calls++; throw new Error('GitHub API 500'); };
+  const first = await app.inject({ method: 'GET', url: '/api/search?q=outage' });
+  assert.strictEqual(first.statusCode, 502);
+  assert.strictEqual(first.json().error, 'GitHub API 500');
+  assert.strictEqual(calls, 1);
+
+  search.searchOnGitHub = async () => { calls++; return [fakeItem]; };
+  const second = await app.inject({ method: 'GET', url: '/api/search?q=outage-two' });
+  assert.strictEqual(second.statusCode, 429, 'failed search must start the cooldown');
+  assert.strictEqual(calls, 1, '429 writes nothing');
+
+  await app.close();
+});
+
+test('saveRepos: item without stargazers_count saves with 0 stars, others unharmed', async () => {
+  await initDb();
+  const bad = {
+    id: 888, name: 'NoStars', full_name: 'x/NoStars', description: null,
+    html_url: 'https://github.com/x/NoStars', created_at: '2026-01-01T00:00:00Z', topics: [],
+  };
+  const good = { ...fakeItem, id: 777 };
+  const n = await search.saveRepos([bad, good]);
+  assert.strictEqual(n, 2);
+  const badSnap = await query('SELECT star_count FROM star_snapshots WHERE repo_id = 888');
+  assert.strictEqual(Number(badSnap[0].star_count), 0);
+  const goodSnap = await query('SELECT star_count FROM star_snapshots WHERE repo_id = 777');
+  assert.strictEqual(Number(goodSnap[0].star_count), 123);
+});
+
+test('route: URL-encoded query with spaces, & and + survives normalization', async () => {
+  await initDb();
+  search.clearCache();
+  search.markSearched(0);
+  const app = await build();
+
+  let calls = 0;
+  search.searchOnGitHub = async () => { calls++; return [fakeItem]; };
+  const res = await app.inject({ method: 'GET', url: '/api/search?q=react%20%26%20c%2B%2B' });
+  assert.strictEqual(res.statusCode, 200);
+  assert.strictEqual(res.json().q, 'react & c++');
+  assert.strictEqual(calls, 1);
+
+  await app.close();
+});
+
 test('route: empty q → 400 and stale cache entry is treated as miss', async () => {
   await initDb();
   search.clearCache();

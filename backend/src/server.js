@@ -113,6 +113,9 @@ async function build() {
             const guard = search.canSearch();
             if (!guard.ok) return reply.code(guard.status).send({ error: guard.msg });
         }
+        // consumed even when the upstream call fails: a GitHub outage must not
+        // turn retries into unthrottled quota burn (mirrors markFetched before spawn)
+        search.markSearched();
 
         try {
             const items = await search.searchOnGitHub(req.query.q.trim());
@@ -127,7 +130,8 @@ async function build() {
             search.searchCache.set(q, { cachedAt: Date.now(), res });
             return res;
         } catch (e) {
-            return reply.code(502).send({ error: e.message });
+            // sqlite/sql and other internals must not reach the browser
+            return reply.code(502).send({ error: e.message.startsWith('GitHub API') ? e.message : 'upstream error' });
         }
     });
 
