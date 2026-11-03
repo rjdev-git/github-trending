@@ -5,11 +5,11 @@ const Fastify = require('fastify');
 const cors = require('@fastify/cors');
 const fastifyStatic = require('@fastify/static');
 const { initDb, query } = require('./db');
+const search = require('./search');
+const { classify } = require('./classify');
 const { spawn } = require('child_process');
 
 const VALID_CATEGORIES = ['AI', 'Security', 'Trading', 'DevTools', 'Education', 'Others'];
-
-const app = Fastify({ logger: true });
 
 // In-memory fetch guard (single process; resets on restart), spec 2026-11-03.
 let lastFetchAt = 0;
@@ -48,6 +48,15 @@ async function computeTrending(limit, category) {
 }
 
 async function main() {
+    const app = await build();
+    const port = Number(process.env.PORT) || 3001;
+    await app.listen({ port, host: '0.0.0.0' });
+    console.log(`Backend listening on http://localhost:${port}`);
+}
+
+// App constructor; main() calls it. Kept exported so tests can app.inject against routes.
+async function build() {
+    const app = Fastify({ logger: true });
     await initDb();
     await app.register(cors, { origin: true });
 
@@ -90,6 +99,38 @@ async function main() {
         });
     });
 
+    app.get('/api/search', async (req, reply) => {
+        const q = (req.query.q || '').trim().replace(/\s+/g, ' ').toLowerCase();
+        if (!q) return reply.code(400).send({ error: 'empty query' });
+        if (q.length > 200) return reply.code(400).send({ error: 'query too long' });
+
+        // cache hits are free: 200 without touching lastSearchAt
+        const hit = search.searchCache.get(q);
+        if (hit) {
+            if (Date.now() - hit.cachedAt <= search.CACHE_TTL) return hit.res;
+            search.searchCache.delete(q); // stale → single delete, refetch without re-gating cooldown
+        } else {
+            const guard = search.canSearch();
+            if (!guard.ok) return reply.code(guard.status).send({ error: guard.msg });
+        }
+
+        try {
+            const items = await search.searchOnGitHub(req.query.q.trim());
+            await search.saveRepos(items);
+            const rows = items.map((r) => ({
+                id: String(r.id), name: r.name, fullName: r.full_name,
+                description: r.description, url: r.html_url,
+                createdAt: r.created_at, category: classify(r), stars: r.stargazers_count,
+            }));
+            search.markSearched();
+            const res = { q: req.query.q, count: rows.length, repos: rows };
+            search.searchCache.set(q, { cachedAt: Date.now(), res });
+            return res;
+        } catch (e) {
+            return reply.code(502).send({ error: e.message });
+        }
+    });
+
     app.get('/api/trending', async (req) => {
         const limit = Math.min(Number(req.query.limit) || 100, 100);
         const category = req.query.category || 'All';
@@ -112,9 +153,7 @@ async function main() {
         };
     });
 
-    const port = Number(process.env.PORT) || 3001;
-    await app.listen({ port, host: '0.0.0.0' });
-    console.log(`Backend listening on http://localhost:${port}`);
+    return app;
 }
 
 if (require.main === module) {
@@ -124,4 +163,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { computeTrending, canFetch, markFetched, setInFlight };
+module.exports = { computeTrending, canFetch, markFetched, setInFlight, build };
