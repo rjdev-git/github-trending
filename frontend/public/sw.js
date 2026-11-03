@@ -1,10 +1,10 @@
-// Manual service worker.
+// Service worker. v2: Avande palette refresh, cache bump forces re-caching.
 // HTML and /api responses are network-first so online users always see fresh
 // data; hashed /assets/* are cache-first because their URLs change per build.
 // Old asset entries are pruned on activate so storage stays bounded across
 // deploys (newest 20 kept).
 // shortcut: icons are SVG only; some older browsers want PNG 192/512 icons.
-const CACHE = 'gt-cache-v1';
+const CACHE = 'gt-cache-v2';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.add('/')));
