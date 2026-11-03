@@ -15,18 +15,18 @@ function RepoRow({ repo, rank }) {
           <span className="font-mono text-sm text-[var(--ink)]">{pad2(rank)}</span>
         )}
       </div>
-      <div className="col-span-8 min-w-0">
+      <div className="col-span-7 min-w-0">
         <a href={repo.url} target="_blank" rel="noreferrer" title={repo.fullName} className="font-semibold text-[var(--ink)] truncate block">
           {repo.fullName}
         </a>
         <p title={repo.description} className="text-sm text-[var(--ink)]/60 truncate">{repo.description || 'No description'}</p>
       </div>
-      <div className="col-span-2 min-w-0">
+      <div className="col-span-1 min-w-0">
         <span className="text-xs px-2 py-0.5 border border-[var(--hairline)] text-[var(--ink)]">
           {repo.category}
         </span>
       </div>
-      <div className="col-span-2 text-right font-mono text-[var(--ink)] [font-variant-numeric:tabular-nums]">{repo.stars.toLocaleString()}</div>
+      <div className="col-span-3 text-right font-mono text-[var(--ink)] [font-variant-numeric:tabular-nums]">{repo.stars.toLocaleString()}</div>
     </div>
   );
 }
@@ -182,9 +182,9 @@ export default function App() {
         {/* table */}
         <div className="mt-8 grid grid-cols-12 gap-3 px-4 py-2 border-b border-[var(--hairline)] text-[10px] uppercase tracking-widest text-[var(--ink)]/60">
           <div className="col-span-1">#</div>
-          <div className="col-span-8">Repository</div>
-          <div className="col-span-2">Category</div>
-          <div className="col-span-2 text-right">Stars</div>
+          <div className="col-span-7">Repository</div>
+          <div className="col-span-1">Category</div>
+          <div className="col-span-3 text-right">Stars</div>
         </div>
 
         {(loading || searching) && <div className="py-12 text-center text-sm text-[var(--ink)]/50">Loading…</div>}
