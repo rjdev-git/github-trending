@@ -17,7 +17,7 @@ let inFlight = false;
 
 function canFetch(now = Date.now()) {
     if (inFlight) return { ok: false, status: 409, msg: 'fetch already running' };
-    const left = 30000 - (now - lastFetchAt);
+    const left = 60000 - (now - lastFetchAt);
     if (left > 0) return { ok: false, status: 429, msg: `next fetch in ~${Math.ceil(left / 1000)}s` };
     return { ok: true };
 }

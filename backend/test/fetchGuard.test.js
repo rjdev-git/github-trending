@@ -15,9 +15,9 @@ test('never fetched → ok', () => {
   assert.deepStrictEqual(canFetch(100000), { ok: true });
 });
 
-test('fetched 10s ago → 429, "next fetch in" message', () => {
+test('fetched 59s ago → 429, "next fetch in" message', () => {
   const now = 30000; // 30s after boot-zero
-  markFetched(now - 10000);
+  markFetched(now - 59000);
   assert.strictEqual(canFetch(now).ok, false);
   const res = canFetch(now);
   assert.strictEqual(res.status, 429);
@@ -25,9 +25,9 @@ test('fetched 10s ago → 429, "next fetch in" message', () => {
   assert.strictEqual(typeof res.msg, 'string');
 });
 
-test('fetched 31s ago → ok', () => {
+test('fetched exactly 60s ago → ok (boundary)', () => {
   const now = 100000;
-  markFetched(now - 31000);
+  markFetched(now - 60000);
   const res = canFetch(now);
   assert.deepStrictEqual(res, { ok: true });
   markFetched(now);
