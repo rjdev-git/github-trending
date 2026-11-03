@@ -11,6 +11,23 @@ const VALID_CATEGORIES = ['AI', 'Security', 'Trading', 'DevTools', 'Education', 
 
 const app = Fastify({ logger: true });
 
+// In-memory fetch guard (single process; resets on restart), spec 2026-11-03.
+let lastFetchAt = 0;
+let inFlight = false;
+
+function canFetch(now = Date.now()) {
+    if (inFlight) return { ok: false, status: 409, msg: 'fetch already running' };
+    const left = 30000 - (now - lastFetchAt);
+    if (left > 0) return { ok: false, status: 429, msg: `next fetch in ~${Math.ceil(left / 1000)}s` };
+    return { ok: true };
+}
+function markFetched(now = Date.now()) {
+    lastFetchAt = now;
+}
+function setInFlight(value) {
+    inFlight = value;
+}
+
 async function computeTrending(limit, category) {
     const repos = await query(
         `SELECT r.*, s.star_count AS stars FROM repositories r
@@ -50,6 +67,10 @@ async function main() {
     app.get('/api/categories', async () => ({ categories: VALID_CATEGORIES }));
 
     app.post('/api/fetch', async (req, reply) => {
+        const guard = canFetch();
+        if (!guard.ok) return reply.code(guard.status).send({ error: guard.msg });
+        setInFlight(true);
+        markFetched();
         return new Promise((resolve) => {
             const workerPath = path.join(__dirname, 'worker.js');
             const child = spawn(process.execPath, [workerPath], {
@@ -62,6 +83,7 @@ async function main() {
             child.stdout.on('data', (d) => { out += d.toString(); });
             child.stderr.on('data', (d) => { err += d.toString(); });
             child.on('close', (code) => {
+                setInFlight(false);
                 if (code === 0) resolve({ ok: true, output: out.trim() });
                 else reply.code(500).send({ ok: false, error: err.trim() || `exit ${code}` });
             });
@@ -102,4 +124,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { computeTrending };
+module.exports = { computeTrending, canFetch, markFetched, setInFlight };

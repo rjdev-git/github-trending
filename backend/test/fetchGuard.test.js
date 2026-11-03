@@ -1,0 +1,42 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+// Temp DB before requiring ./db (via server.js).
+process.env.DB_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gt-guard-')), 'test.db');
+
+const { canFetch, markFetched, setInFlight } = require('../src/server');
+
+test('never fetched → ok', () => {
+  markFetched(0);
+  setInFlight(false);
+  assert.deepStrictEqual(canFetch(100000), { ok: true });
+});
+
+test('fetched 10s ago → 429, "next fetch in" message', () => {
+  const now = 30000; // 30s after boot-zero
+  markFetched(now - 10000);
+  assert.strictEqual(canFetch(now).ok, false);
+  const res = canFetch(now);
+  assert.strictEqual(res.status, 429);
+  assert.strictEqual(res.msg.includes('next fetch in'), true);
+  assert.strictEqual(typeof res.msg, 'string');
+});
+
+test('fetched 31s ago → ok', () => {
+  const now = 100000;
+  markFetched(now - 31000);
+  const res = canFetch(now);
+  assert.deepStrictEqual(res, { ok: true });
+  markFetched(now);
+});
+
+test('in-flight → 409 even within cooldown', () => {
+  setInFlight(true);
+  const res = canFetch(Date.now());
+  assert.strictEqual(res.ok, false);
+  assert.strictEqual(res.status, 409);
+  setInFlight(false);
+});
