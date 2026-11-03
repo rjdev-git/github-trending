@@ -4,64 +4,30 @@ const path = require('path');
 const Fastify = require('fastify');
 const cors = require('@fastify/cors');
 const fastifyStatic = require('@fastify/static');
-const { initDb, query, get } = require('./db');
-const { panelStats } = require('./panelStats');
+const { initDb, query } = require('./db');
 const { spawn } = require('child_process');
 
-const WINDOWS = { '24h': 24, '7d': 168, '30d': 720 };
 const VALID_CATEGORIES = ['AI', 'Security', 'Trading', 'DevTools', 'Education', 'Others'];
 
 const app = Fastify({ logger: true });
 
-async function computeTrending(windowHours, limit, category) {
-    const cutoff = new Date(Date.now() - windowHours * 3600000).toISOString();
-
-    // Query the full repo list: panel stats must be window-wide (unfiltered).
-    const repos = await query('SELECT * FROM repositories', []);
-
-    const results = [];
-    for (const repo of repos) {
-        const latest = await get(
-            `SELECT star_count, captured_at FROM star_snapshots WHERE repo_id = ? ORDER BY captured_at DESC LIMIT 1`,
-            [repo.id]
-        );
-        if (!latest) continue;
-
-        const baseline = await get(
-            `SELECT star_count, captured_at FROM star_snapshots
-             WHERE repo_id = ? AND captured_at <= ? ORDER BY captured_at DESC LIMIT 1`,
-            [repo.id, cutoff]
-        );
-
-        const baselineCount = baseline ? baseline.star_count : null;
-        const delta = baselineCount != null ? latest.star_count - baselineCount : 0;
-
-        results.push({
-            id: repo.id,
-            name: repo.name,
-            fullName: repo.full_name,
-            description: repo.description,
-            url: repo.html_url,
-            createdAt: repo.created_at,
-            category: repo.category,
-            stars: latest.star_count,
-            momentum: delta,
-            hasBaseline: baselineCount != null,
-        });
-    }
-
-    results.sort((a, b) => {
-        if (b.momentum !== a.momentum) return b.momentum - a.momentum;
-        return b.stars - a.stars;
-    });
-
-    // Window-wide panel stats, from the unfiltered list, before category filter.
-    const stats = panelStats(results);
-
+async function computeTrending(limit, category) {
+    const repos = await query(
+        `SELECT r.*, s.star_count AS stars FROM repositories r
+         JOIN (SELECT repo_id, MAX(captured_at) AS t FROM star_snapshots GROUP BY repo_id) m
+           ON m.repo_id = r.id
+         JOIN star_snapshots s ON s.repo_id = m.repo_id AND s.captured_at = m.t
+         ORDER BY stars DESC, r.created_at DESC`,
+        []
+    );
+    const results = repos.map((repo) => ({
+        id: repo.id, name: repo.name, fullName: repo.full_name,
+        description: repo.description, url: repo.html_url,
+        createdAt: repo.created_at, category: repo.category, stars: Number(repo.stars),
+    }));
     const filtered = category && category !== 'All'
-        ? results.filter((r) => r.category === category)
-        : results;
-    return { repos: filtered.slice(0, limit), stats };
+        ? results.filter((r) => r.category === category) : results;
+    return { repos: filtered.slice(0, limit), total: filtered.length };
 }
 
 async function main() {
@@ -103,28 +69,24 @@ async function main() {
     });
 
     app.get('/api/trending', async (req) => {
-        const windowKey = (req.query.window || '24h').toLowerCase();
-        const windowHours = WINDOWS[windowKey] || 24;
         const limit = Math.min(Number(req.query.limit) || 100, 100);
         const category = req.query.category || 'All';
         const page = Math.max(Number(req.query.page) || 1, 1);
         const pageSize = Math.min(Number(req.query.pageSize) || 20, 100);
 
-        const { repos, stats } = await computeTrending(windowHours, limit, category);
-        const total = repos.length;
+        const { repos, total } = await computeTrending(limit, category);
         const start = (page - 1) * pageSize;
         const pageRepos = repos.slice(start, start + pageSize);
 
         return {
-            window: windowKey,
-            windowHours,
+            // constant 'all': old service-worker-cached clients keep their shape check happy
+            window: 'all',
             category,
             total,
             page,
             pageSize,
             totalPages: Math.ceil(total / pageSize),
             repos: pageRepos,
-            stats,
         };
     });
 
@@ -133,7 +95,11 @@ async function main() {
     console.log(`Backend listening on http://localhost:${port}`);
 }
 
-main().catch((err) => {
-    console.error(err);
-    process.exit(1);
-});
+if (require.main === module) {
+    main().catch((err) => {
+        console.error(err);
+        process.exit(1);
+    });
+}
+
+module.exports = { computeTrending };

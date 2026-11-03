@@ -2,7 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
 
-const DB_PATH = path.join(__dirname, '..', 'trending.db');
+// DB_PATH env lets tests point node:sqlite at a temp file before requiring this module.
+const DB_PATH = process.env.DB_PATH || path.join(__dirname, '..', 'trending.db');
 const SCHEMA_PATH = path.join(__dirname, '..', 'db', 'schema.sql');
 
 const db = new DatabaseSync(DB_PATH);
