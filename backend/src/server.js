@@ -9,7 +9,7 @@ const search = require('./search');
 const { classify } = require('./classify');
 const { spawn } = require('child_process');
 
-const VALID_CATEGORIES = ['AI', 'Machine Learning', 'Mobile', 'Security', 'Trading', 'DevTools', 'Education', 'Others'];
+const VALID_CATEGORIES = ['AI', 'Mobile', 'Security', 'Trading', 'DevTools', 'Education', 'Others'];
 
 // In-memory fetch guard (single process; resets on restart), spec 2026-11-03.
 let lastFetchAt = 0;

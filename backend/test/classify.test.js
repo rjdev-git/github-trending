@@ -31,11 +31,11 @@ test('metadata alone still classifies when README is missing', () => {
 
 test('topics participate in classification', () => {
     const repo = { name: 'x', full_name: 'a/x', description: '', topics: ['machine-learning'] };
-    assert.strictEqual(classify(repo), 'Machine Learning');
+    assert.strictEqual(classify(repo), 'AI');
 });
 
-test('Mobile and Machine Learning are separate from AI', () => {
+test('Mobile is separate from AI, ML folds into AI', () => {
     assert.strictEqual(classify({ name: 'x', full_name: 'a/x', description: 'flutter app for ios and android' }), 'Mobile');
-    assert.strictEqual(classify({ name: 'x', full_name: 'a/x', description: 'pytorch training scripts' }), 'Machine Learning');
+    assert.strictEqual(classify({ name: 'x', full_name: 'a/x', description: 'pytorch training scripts' }), 'AI');
     assert.strictEqual(classify({ name: 'x', full_name: 'a/x', description: 'llm agent framework' }), 'AI');
 });

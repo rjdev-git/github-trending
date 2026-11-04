@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-const CATEGORIES = ['All', 'AI', 'Machine Learning', 'Mobile', 'Security', 'Trading', 'DevTools', 'Education', 'Others'];
+const CATEGORIES = ['All', 'AI', 'Mobile', 'Security', 'Trading', 'DevTools', 'Education', 'Others'];
 
 const pad2 = (n) => String(n).padStart(2, '0');
 
@@ -15,13 +15,13 @@ function RepoRow({ repo, rank }) {
           <span className="font-mono text-sm text-[var(--ink)]">{pad2(rank)}</span>
         )}
       </div>
-      <div className="col-span-8 md:col-span-6 min-w-0">
+      <div className="col-span-8 md:col-span-7 min-w-0">
         <a href={repo.url} target="_blank" rel="noreferrer" title={repo.fullName} className="font-semibold text-[var(--ink)] truncate block">
           {repo.fullName}
         </a>
         <p title={repo.description} className="text-sm text-[var(--ink)]/60 truncate">{repo.description || 'No description'}</p>
       </div>
-      <div className="hidden md:block md:col-span-2 min-w-0">
+      <div className="hidden md:block md:col-span-1 min-w-0">
         <span className="text-xs px-2 py-0.5 border border-[var(--hairline)] text-[var(--ink)] whitespace-nowrap">
           {repo.category}
         </span>
@@ -143,8 +143,8 @@ export default function App() {
         {/* table */}
         <div className="mt-6 md:mt-8 grid grid-cols-12 gap-2 md:gap-3 px-3 md:px-4 py-2 border-b border-[var(--hairline)] text-[10px] uppercase tracking-widest text-[var(--ink)]/60">
           <div className="col-span-1">#</div>
-          <div className="col-span-8 md:col-span-6">Repository</div>
-          <div className="hidden md:block md:col-span-2">Category</div>
+          <div className="col-span-8 md:col-span-7">Repository</div>
+          <div className="hidden md:block md:col-span-1">Category</div>
           <div className="col-span-3 text-right">Stars</div>
         </div>
 

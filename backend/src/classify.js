@@ -1,4 +1,4 @@
-const CATEGORIES = ['AI', 'Machine Learning', 'Mobile', 'Security', 'Trading', 'DevTools', 'Education', 'Others'];
+const CATEGORIES = ['AI', 'Mobile', 'Security', 'Trading', 'DevTools', 'Education', 'Others'];
 
 const KEYWORDS = {
   AI: [
@@ -6,8 +6,6 @@ const KEYWORDS = {
     'stable diffusion', 'diffusion', 'chatbot', 'agent', 'rag', 'embedding', 'prompt',
     'copilot', 'huggingface', 'hugging face', 'inference', 'fine-tuning', 'transformer',
     'whisper', 'llama', 'mistral',
-  ],
-  'Machine Learning': [
     'machine learning', 'machine-learning', 'ml', 'deep learning', 'deep-learning',
     'neural', 'pytorch', 'tensorflow', 'keras', 'scikit-learn', 'sklearn', 'dataset',
     'data science', 'jupyter', 'computer vision', 'nlp', 'training', 'model',
