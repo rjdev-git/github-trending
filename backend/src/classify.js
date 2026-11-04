@@ -1,13 +1,22 @@
-const CATEGORIES = ['AI', 'Security', 'Trading', 'DevTools', 'Education', 'Others'];
+const CATEGORIES = ['AI', 'Machine Learning', 'Mobile', 'Security', 'Trading', 'DevTools', 'Education', 'Others'];
 
 const KEYWORDS = {
   AI: [
-    'ai', 'ml', 'llm', 'gpt', 'claude', 'neural', 'deep learning', 'deep-learning',
-    'machine learning', 'machine-learning',
-    'transformer', 'diffusion', 'langchain', 'openai', 'huggingface', 'hugging face',
-    'model', 'agent', 'rag', 'embedding', 'chatbot', 'generative', 'stable diffusion',
-    'whisper', 'vector', 'pytorch', 'tensorflow', 'computer vision', 'nlp',
-    'large language', 'inference', 'training', 'fine-tuning', 'prompt', 'copilot',
+    'ai', 'llm', 'gpt', 'claude', 'openai', 'anthropic', 'langchain', 'generative',
+    'stable diffusion', 'diffusion', 'chatbot', 'agent', 'rag', 'embedding', 'prompt',
+    'copilot', 'huggingface', 'hugging face', 'inference', 'fine-tuning', 'transformer',
+    'whisper', 'llama', 'mistral',
+  ],
+  'Machine Learning': [
+    'machine learning', 'machine-learning', 'ml', 'deep learning', 'deep-learning',
+    'neural', 'pytorch', 'tensorflow', 'keras', 'scikit-learn', 'sklearn', 'dataset',
+    'data science', 'jupyter', 'computer vision', 'nlp', 'training', 'model',
+    'reinforcement learning', 'xgboost',
+  ],
+  Mobile: [
+    'android', 'ios', 'flutter', 'react native', 'react-native', 'swiftui', 'swift',
+    'kotlin', 'mobile', 'expo', 'xamarin', 'jetpack compose', 'uikit', 'ionic',
+    'capacitor', 'play store', 'app store',
   ],
   Security: [
     'security', 'vulnerability', 'exploit', 'pentest', 'malware', 'firewall',

@@ -10,7 +10,7 @@ Ranks GitHub repositories by **star velocity** (stars gained over a time window)
 ## Features
 
 - Ranking: total **stars**, highest first (ties → newest repo).
-- Categories: **AI**, **Security**, **Trading**, **DevTools**, **Education**, **Others** (keywords + README check).
+- Categories: **AI**, **Machine Learning**, **Mobile**, **Security**, **Trading**, **DevTools**, **Education**, **Others** (keywords + README check).
 - Repo search by name; found repos are saved to the database.
 - Pagination across the full table.
 - Crawler runs from cron three times a day (no button in the UI).
