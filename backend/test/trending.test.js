@@ -7,6 +7,7 @@ const path = require('path');
 // Temp DB before requiring ./db (via server.js), so tests never touch trending.db.
 const tmpDb = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gt-test-')), 'test.db');
 process.env.DB_PATH = tmpDb;
+process.env.APP_NO_AUTOSTART = '1';
 process.on('exit', () => fs.rmSync(path.dirname(tmpDb), { recursive: true, force: true }));
 
 const { initDb, run } = require('../src/db');

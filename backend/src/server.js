@@ -160,7 +160,9 @@ async function build() {
     return app;
 }
 
-if (require.main === module) {
+// LiteSpeed's lsnode.js loader require()s this file, so require.main is not this
+// module in production. Tests set APP_NO_AUTOSTART to require without listening.
+if (!process.env.APP_NO_AUTOSTART) {
     main().catch((err) => {
         console.error(err);
         process.exit(1);
