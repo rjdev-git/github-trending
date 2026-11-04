@@ -4,9 +4,9 @@ const { initDb, upsertRepo, insertSnapshot, query, setCategory } = require('./db
 const gh = require('./github');
 const { classify } = require('./classify');
 
-// 40 README calls + 1 search call stays under the 60/hour core limit without a
-// token; a free GITHUB_TOKEN raises that to 5000/hour.
-const README_BUDGET = 40;
+// With GITHUB_TOKEN (5000/hour) one run can scan every repo; without it the
+// 60/hour core limit stops the loop early and the rest resume next run.
+const README_BUDGET = 100;
 
 async function refineCategories() {
     const pending = await query(
