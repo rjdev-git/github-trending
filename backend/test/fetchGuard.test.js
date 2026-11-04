@@ -5,7 +5,9 @@ const os = require('os');
 const path = require('path');
 
 // Temp DB before requiring ./db (via server.js).
-process.env.DB_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gt-guard-')), 'test.db');
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gt-guard-'));
+process.env.DB_PATH = path.join(tmpDir, 'test.db');
+process.on('exit', () => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
 const { canFetch, markFetched, setInFlight } = require('../src/server');
 

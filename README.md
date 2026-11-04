@@ -96,7 +96,9 @@ npm run worker         # crawl + snapshot repos
 npm run server         # http://localhost:3001
 ```
 
-Run `npm run worker` periodically (cron) or use the **Fetch Repos** button to accumulate snapshots so momentum deltas populate.
+Run `npm run worker` periodically (cron) or use the **Fetch Repos** button to refresh star counts (one snapshot per repo per run).
+
+Tests: `cd backend && npm test` (node:test; uses a temp DB, never touches `trending.db`).
 
 ### Frontend
 
