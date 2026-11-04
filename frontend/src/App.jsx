@@ -26,7 +26,10 @@ function RepoRow({ repo, rank }) {
           {repo.category}
         </span>
       </div>
-      <div className="col-span-3 text-right font-mono text-sm md:text-base text-[var(--ink)] [font-variant-numeric:tabular-nums]">{repo.stars.toLocaleString()}</div>
+      <div className="col-span-3 text-right font-mono text-sm md:text-base text-[var(--ink)] [font-variant-numeric:tabular-nums]">
+        {repo.stars.toLocaleString()}
+        <span aria-hidden="true" className="ml-1 text-[var(--ink)]/40">★</span>
+      </div>
     </div>
   );
 }
@@ -37,15 +40,12 @@ export default function App() {
   const [data, setData] = useState({ repos: [], total: 0, totalPages: 1 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [fetching, setFetching] = useState(false);
   const [fetchMsg, setFetchMsg] = useState('');
-  const [cooldown, setCooldown] = useState(0);
   const [query, setQuery] = useState('');
   const [searchMode, setSearchMode] = useState(false);
   const [searchData, setSearchData] = useState(null);
   const [searching, setSearching] = useState(false);
   const abortRef = useRef(null);
-  const tickRef = useRef(null);
   const debounceRef = useRef(null);
 
   const load = () => {
@@ -69,19 +69,8 @@ export default function App() {
     return () => abortRef.current?.abort();
   }, [category, page]);
 
-  // Cleanup the cooldown + debounce timers on unmount.
-  useEffect(() => () => { clearInterval(tickRef.current); clearTimeout(debounceRef.current); }, []);
-
-  const startCooldown = () => {
-    clearInterval(tickRef.current);
-    setCooldown(60);
-    tickRef.current = setInterval(() => {
-      setCooldown((c) => {
-        if (c <= 1) { clearInterval(tickRef.current); return 0; }
-        return c - 1;
-      });
-    }, 1000);
-  };
+  // Cleanup the debounce timer on unmount.
+  useEffect(() => () => clearTimeout(debounceRef.current), []);
 
   // Debounced by the input's onChange (500ms); visits /api/search once per pause.
   const runSearch = (v) => {
@@ -104,27 +93,6 @@ export default function App() {
 
   // Back to leaderboard keeps the query text in the input.
   const clearSearch = () => { setSearchMode(false); setSearchData(null); };
-
-  const fetchRepos = async () => {
-    setFetching(true);
-    setFetchMsg('Fetching repositories…');
-    try {
-      const r = await fetch('/api/fetch', { method: 'POST' });
-      if (!r.ok) {
-        let msg = `HTTP ${r.status}`;
-        try { const j = await r.json(); if (j.error) msg = j.error; } catch { /* html/plain body → keep HTTP status */ }
-        throw new Error(msg);
-      }
-      await r.json();
-      setFetchMsg('Done. Refreshing…');
-      load();
-    } catch (e) {
-      setFetchMsg(`Error: ${e.message}`);
-    } finally {
-      setFetching(false);
-      startCooldown();
-    }
-  };
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
@@ -167,13 +135,6 @@ export default function App() {
             className="px-3 py-1.5 text-sm border border-[var(--hairline)] bg-transparent min-w-0 flex-1 md:flex-none md:w-56"
             aria-label="Search repositories"
           />
-          <button
-            onClick={fetchRepos}
-            disabled={fetching || cooldown > 0}
-            className="shrink-0 px-4 py-2 bg-[var(--lime)] text-[var(--ink)] text-sm font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
-          >
-            {fetching ? 'Fetching…' : cooldown > 0 ? `Wait ${cooldown}s` : 'Fetch Repos'}
-          </button>
         </div>
         {fetchMsg && (
           <div role="status" aria-live="polite" className="mt-3 text-xs text-[var(--ink)]/60">{fetchMsg}</div>
@@ -207,7 +168,7 @@ export default function App() {
         ) : (
           <>
             {!loading && !error && data.repos.length === 0 && (
-              <div className="py-12 text-center text-sm text-[var(--ink)]/50">No data yet. Fetch repositories.</div>
+              <div className="py-12 text-center text-sm text-[var(--ink)]/50">No data yet. The crawler runs three times a day.</div>
             )}
             {!loading && !error && data.repos.map((repo, i) => (
               <RepoRow key={repo.id} repo={repo} rank={(page - 1) * 20 + i + 1} />

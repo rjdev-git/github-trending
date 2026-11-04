@@ -5,7 +5,8 @@ CREATE TABLE IF NOT EXISTS repositories (
     description TEXT,
     html_url TEXT NOT NULL,
     created_at DATETIME NOT NULL,
-    category TEXT NOT NULL DEFAULT 'Others'
+    category TEXT NOT NULL DEFAULT 'Others',
+    readme_checked INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_repos_category ON repositories(category);

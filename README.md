@@ -9,11 +9,11 @@ Ranks GitHub repositories by **star velocity** (stars gained over a time window)
 
 ## Features
 
-- Duration filters: **24H**, **7D**, **1M**.
-- Categories: **AI**, **Security**, **Trading**, **DevTools**, **Education**, **Others** (keyword-based).
-- Pagination over the top 100 repos per filter.
-- **Fetch Repos** button to trigger the crawler from the browser.
-- Momentum delta = stars gained in the selected window.
+- Ranking: total **stars**, highest first (ties → newest repo).
+- Categories: **AI**, **Security**, **Trading**, **DevTools**, **Education**, **Others** (keywords + README check).
+- Repo search by name; found repos are saved to the database.
+- Pagination across the full table.
+- Crawler runs from cron three times a day (no button in the UI).
 
 ## Prerequisites
 
@@ -79,7 +79,7 @@ Ranks GitHub repositories by **star velocity** (stars gained over a time window)
 6. **Seed data**
    ```bash
    cd backend
-   npm run worker   # or use the "Fetch Repos" button in the UI
+   npm run worker   # crawl + snapshot (cron job on the host)
    ```
    Schedule `npm run worker` via cron to keep snapshots fresh.
 
@@ -96,7 +96,7 @@ npm run worker         # crawl + snapshot repos
 npm run server         # http://localhost:3001
 ```
 
-Run `npm run worker` periodically (cron) or use the **Fetch Repos** button to refresh star counts (one snapshot per repo per run).
+Run `npm run worker` periodically (cron; three times a day on the host) to refresh star counts (one snapshot per repo per run).
 
 Tests: `cd backend && npm test` (node:test; uses a temp DB, never touches `trending.db`).
 
