@@ -1,7 +1,7 @@
 {
-  "name": "GitHub Momentum",
-  "short_name": "Momentum",
-  "description": "Repositories gaining stars fastest, ranked by star velocity.",
+  "name": "GitHub Trending",
+  "short_name": "Trending",
+  "description": "The fastest-growing GitHub repos, ranked by total stars.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#FAF9F6",

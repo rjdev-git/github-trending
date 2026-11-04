@@ -7,7 +7,7 @@ const pad2 = (n) => String(n).padStart(2, '0');
 function RepoRow({ repo, rank }) {
   const top3 = rank <= 3;
   return (
-    <div className={`grid grid-cols-12 gap-3 items-center px-4 py-4 border-b border-[var(--hairline)] ${top3 ? 'bg-black/[0.03]' : ''}`}>
+    <div className={`grid grid-cols-12 gap-2 md:gap-3 items-center px-3 md:px-4 py-3 md:py-4 border-b border-[var(--hairline)] ${top3 ? 'bg-black/[0.03]' : ''}`}>
       <div className="col-span-1 min-w-0">
         {top3 ? (
           <span className="inline-flex h-7 w-7 items-center justify-center bg-black text-[#FAF9F6] font-mono text-sm">{pad2(rank)}</span>
@@ -15,18 +15,18 @@ function RepoRow({ repo, rank }) {
           <span className="font-mono text-sm text-[var(--ink)]">{pad2(rank)}</span>
         )}
       </div>
-      <div className="col-span-7 min-w-0">
+      <div className="col-span-8 md:col-span-7 min-w-0">
         <a href={repo.url} target="_blank" rel="noreferrer" title={repo.fullName} className="font-semibold text-[var(--ink)] truncate block">
           {repo.fullName}
         </a>
         <p title={repo.description} className="text-sm text-[var(--ink)]/60 truncate">{repo.description || 'No description'}</p>
       </div>
-      <div className="col-span-1 min-w-0">
+      <div className="hidden md:block md:col-span-1 min-w-0">
         <span className="text-xs px-2 py-0.5 border border-[var(--hairline)] text-[var(--ink)]">
           {repo.category}
         </span>
       </div>
-      <div className="col-span-3 text-right font-mono text-[var(--ink)] [font-variant-numeric:tabular-nums]">{repo.stars.toLocaleString()}</div>
+      <div className="col-span-3 text-right font-mono text-sm md:text-base text-[var(--ink)] [font-variant-numeric:tabular-nums]">{repo.stars.toLocaleString()}</div>
     </div>
   );
 }
@@ -128,7 +128,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
-      <main className="max-w-6xl mx-auto px-6 py-10">
+      <main className="max-w-6xl mx-auto px-4 md:px-6 py-6 md:py-10">
         <span className="text-xs uppercase tracking-widest text-[var(--ink)]/60">01 — Total stars</span>
         <h1 className="mt-3 text-2xl md:text-4xl font-bold tracking-tight leading-[1.1] [text-wrap:balance]">
           The fastest-growing GitHub repos, ranked by{' '}
@@ -136,13 +136,13 @@ export default function App() {
         </h1>
 
         {/* filters */}
-        <div className="mt-10 flex flex-wrap items-center gap-4">
+        <div className="mt-6 md:mt-10 flex flex-wrap items-center gap-2 md:gap-4">
           {CATEGORIES.map((c, i) => (
             <button
               key={c}
               onClick={() => { setCategory(c); setPage(1); clearSearch(); }}
               aria-pressed={category === c}
-              className={`px-3 py-1 text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black ${
+              className={`px-2 md:px-3 py-1 text-[11px] md:text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black ${
                 category === c
                   ? 'bg-black text-[#FAF9F6]'
                   : 'border border-[var(--hairline)] text-[var(--ink)] hover:bg-black/[0.03]'
@@ -151,7 +151,7 @@ export default function App() {
               {String(i + 1).padStart(2, '0')} {c}
             </button>
           ))}
-          <div className="flex-1" />
+          <div className="hidden md:block flex-1" />
           <input
             value={query}
             placeholder="Search a repo…"
@@ -164,13 +164,13 @@ export default function App() {
             onKeyDown={(e) => {
               if (e.key === 'Escape') { clearTimeout(debounceRef.current); setQuery(''); runSearch(''); }
             }}
-            className="px-3 py-1.5 text-sm border border-[var(--hairline)] bg-transparent w-48 md:w-56"
+            className="px-3 py-1.5 text-sm border border-[var(--hairline)] bg-transparent min-w-0 flex-1 md:flex-none md:w-56"
             aria-label="Search repositories"
           />
           <button
             onClick={fetchRepos}
             disabled={fetching || cooldown > 0}
-            className="px-4 py-2 bg-[var(--lime)] text-[var(--ink)] text-sm font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
+            className="shrink-0 px-4 py-2 bg-[var(--lime)] text-[var(--ink)] text-sm font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
           >
             {fetching ? 'Fetching…' : cooldown > 0 ? `Wait ${cooldown}s` : 'Fetch Repos'}
           </button>
@@ -180,10 +180,10 @@ export default function App() {
         )}
 
         {/* table */}
-        <div className="mt-8 grid grid-cols-12 gap-3 px-4 py-2 border-b border-[var(--hairline)] text-[10px] uppercase tracking-widest text-[var(--ink)]/60">
+        <div className="mt-6 md:mt-8 grid grid-cols-12 gap-2 md:gap-3 px-3 md:px-4 py-2 border-b border-[var(--hairline)] text-[10px] uppercase tracking-widest text-[var(--ink)]/60">
           <div className="col-span-1">#</div>
-          <div className="col-span-7">Repository</div>
-          <div className="col-span-1">Category</div>
+          <div className="col-span-8 md:col-span-7">Repository</div>
+          <div className="hidden md:block md:col-span-1">Category</div>
           <div className="col-span-3 text-right">Stars</div>
         </div>
 
@@ -241,7 +241,7 @@ export default function App() {
       </main>
 
       <footer className="border-t border-[var(--hairline)]">
-        <div className="max-w-6xl mx-auto px-6 py-4 text-xs uppercase tracking-widest text-[var(--ink)]/50">
+        <div className="max-w-6xl mx-auto px-4 md:px-6 py-4 text-xs uppercase tracking-widest text-[var(--ink)]/50">
           03 — GitHub Trending data
         </div>
       </footer>
