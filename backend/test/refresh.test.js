@@ -133,3 +133,9 @@ test('databases created before this change gain the unavailable column', async (
   const cols = (await query('PRAGMA table_info(repositories)')).map((c) => c.name);
   assert.ok(cols.includes('unavailable'));
 });
+
+test('the refresh updates the language', async () => {
+  await track(1, 'o/a', 100);
+  await refreshTracked(new Set(), fakeGitHub({ 'o/a': found(1, 'o/a', 110, { language: 'Zig' }) }), quiet);
+  assert.strictEqual((await get('SELECT language FROM repositories')).language, 'Zig');
+});

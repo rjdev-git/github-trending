@@ -34,6 +34,18 @@ function initDb() {
             COMMIT;
         `);
     }
+    if (!columns.includes('language')) {
+        db.exec('ALTER TABLE repositories ADD COLUMN language TEXT');
+    }
+    // Version 1: new category rules. Forget README results from the old ones; the next runs redo them.
+    if (db.prepare('PRAGMA user_version').get().user_version < 1) {
+        db.exec(`
+            BEGIN;
+            UPDATE repositories SET category = 'Others', readme_checked = 0 WHERE readme_checked = 1;
+            PRAGMA user_version = 1;
+            COMMIT;
+        `);
+    }
     db.exec('CREATE INDEX IF NOT EXISTS idx_repos_rank ON repositories(unavailable, stars DESC, created_at DESC)');
     return Promise.resolve();
 }
@@ -70,22 +82,23 @@ function run(sql, params = []) {
 
 async function upsertRepo(repo) {
     await run(
-        `INSERT INTO repositories (id, name, full_name, description, html_url, created_at, category)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO repositories (id, name, full_name, description, html_url, created_at, category, language)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            name=excluded.name, full_name=excluded.full_name, description=excluded.description,
            html_url=excluded.html_url, created_at=excluded.created_at, unavailable=0,
-           -- a README-refined category must survive later metadata-only crawls
-           category=CASE WHEN repositories.readme_checked=1 THEN repositories.category ELSE excluded.category END`,
-        [repo.id, repo.name, repo.full_name, repo.description, repo.html_url, repo.created_at, repo.category || 'Others']
+           language=excluded.language,
+           -- a category found in the README survives crawls that find nothing in the metadata
+           category=CASE WHEN repositories.readme_checked=1 AND excluded.category='Others' THEN repositories.category ELSE excluded.category END`,
+        [repo.id, repo.name, repo.full_name, repo.description, repo.html_url, repo.created_at, repo.category || 'Others', repo.language ?? null]
     );
 }
 
 // Refresh of a repo we already track: its category and creation date stay as they are.
 async function updateRepoDetails(repo) {
     await run(
-        `UPDATE repositories SET name=?, full_name=?, description=?, html_url=?, unavailable=0 WHERE id=?`,
-        [repo.name, repo.full_name, repo.description, repo.html_url, repo.id]
+        `UPDATE repositories SET name=?, full_name=?, description=?, html_url=?, language=?, unavailable=0 WHERE id=?`,
+        [repo.name, repo.full_name, repo.description, repo.html_url, repo.language ?? null, repo.id]
     );
 }
 

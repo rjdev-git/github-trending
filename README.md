@@ -10,7 +10,8 @@ Lists every public GitHub repository with at least 5,000 stars (configurable), m
 ## Features
 
 - Ranking: total **stars**, highest first (ties → newest repo).
-- Categories: **AI**, **Mobile**, **Security**, **Trading**, **DevTools**, **Education**, **Others** (keywords + README check).
+- Categories: **AI**, **Mobile**, **Security**, **Trading**, **DevTools**, **Education**, **Others** (from the name, description and topics, or the README when those say nothing). A repo can be in several.
+- Programming language filter, using the main language GitHub detects.
 - Repo search by name, answered from the database when it can be and from GitHub otherwise; found repos are saved.
 - Pagination across the full table.
 - Crawler runs from cron three times a day (no button in the UI). Each run covers every repo above the threshold and, with `GITHUB_TOKEN` set, refreshes every other tracked repo. Repos that are gone from GitHub are hidden.
@@ -125,7 +126,8 @@ npm run build          # production build
 
 - `GET /api/health`
 - `GET /api/categories` — list of categories
-- `GET /api/trending?category=All&page=1&pageSize=20` — `pageSize` up to 100
+- `GET /api/trending?category=All&language=All&page=1&pageSize=20` — `pageSize` up to 100
+- `GET /api/languages` — languages with their number of ranked repos
 - `GET /api/search?q=react`
 
 ## PWA (offline)

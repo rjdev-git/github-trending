@@ -63,7 +63,8 @@ async function saveRepos(items) {
             description: r.description,
             html_url: r.html_url,
             created_at: r.created_at,
-            category: classify(r),
+            category: classify(r).join(','),
+            language: r.language,
         };
         await upsertRepo(repo);
         await recordStars(repo.id, Number(r.stargazers_count) || 0);

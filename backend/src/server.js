@@ -15,22 +15,34 @@ function toRow(repo) {
     return {
         id: repo.id, name: repo.name, fullName: repo.full_name,
         description: repo.description, url: repo.html_url,
-        createdAt: repo.created_at, category: repo.category, stars: repo.stars,
+        createdAt: repo.created_at, categories: repo.category.split(','), language: repo.language, stars: repo.stars,
     };
 }
 
 // Only repos at or above the crawl threshold are ranked: below it we know just the few
 // that someone searched for, so a position among them would be meaningless.
-async function computeTrending({ category, limit, offset }) {
-    const filtered = category !== 'All';
-    const where = `unavailable = 0 AND stars >= ?${filtered ? ' AND category = ?' : ''}`;
-    const params = filtered ? [minStars(), category] : [minStars()];
+async function computeTrending({ category, language = 'All', limit, offset }) {
+    let where = 'unavailable = 0 AND stars >= ?';
+    const params = [minStars()];
+    if (category !== 'All') { where += " AND instr(',' || category || ',', ?) > 0"; params.push(`,${category},`); }
+    if (language !== 'All') { where += ' AND language = ?'; params.push(language); }
     const [{ total }] = await query(`SELECT COUNT(*) AS total FROM repositories WHERE ${where}`, params);
     const rows = await query(
         `SELECT * FROM repositories WHERE ${where} ORDER BY stars DESC, created_at DESC, id LIMIT ? OFFSET ?`,
         [...params, limit, offset]
     );
     return { repos: rows.map(toRow), total };
+}
+
+// Languages of the ranked repos, most common first.
+async function listLanguages() {
+    const rows = await query(
+        `SELECT language AS name, COUNT(*) AS count FROM repositories
+         WHERE unavailable = 0 AND stars >= ? AND language IS NOT NULL
+         GROUP BY language ORDER BY count DESC, name`,
+        [minStars()]
+    );
+    return rows.map((r) => ({ name: r.name, count: r.count }));
 }
 
 const RANKED = `SELECT *, ROW_NUMBER() OVER (ORDER BY stars DESC, created_at DESC, id) AS rank
@@ -85,6 +97,8 @@ async function build() {
 
     app.get('/api/categories', async () => ({ categories: CATEGORIES }));
 
+    app.get('/api/languages', async () => ({ languages: await listLanguages() }));
+
     app.get('/api/search', async (req, reply) => {
         if (Array.isArray(req.query.q)) return reply.code(400).send({ error: 'one query at a time' });
         const q = (req.query.q || '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -117,7 +131,7 @@ async function build() {
             const rows = items.map((r) => ({
                 id: String(r.id), name: r.name, fullName: r.full_name,
                 description: r.description, url: r.html_url,
-                createdAt: r.created_at, category: classify(r), stars: r.stargazers_count,
+                createdAt: r.created_at, categories: classify(r), language: r.language ?? null, stars: r.stargazers_count,
                 rank: ranks.get(String(r.id)) ?? null,
             }));
             search.markSearched();
@@ -131,16 +145,18 @@ async function build() {
     });
 
     app.get('/api/trending', async (req) => {
-        const category = req.query.category || 'All';
+        const category = String(req.query.category || 'All');
+        const language = String(req.query.language || 'All');
         const page = clampInt(req.query.page, 1, 1e6);
         const pageSize = clampInt(req.query.pageSize, 20, 100);
 
-        const { repos, total } = await computeTrending({ category, limit: pageSize, offset: (page - 1) * pageSize });
+        const { repos, total } = await computeTrending({ category, language, limit: pageSize, offset: (page - 1) * pageSize });
 
         return {
             // constant 'all': old service-worker-cached clients keep their shape check happy
             window: 'all',
             category,
+            language,
             total,
             page,
             pageSize,

@@ -249,3 +249,15 @@ test('the search cache stays bounded', () => {
   assert.strictEqual(search.searchCache.size, 500);
   assert.ok(search.searchCache.has('q699'));
 });
+
+test('a repo found by search is saved and returned with its language', async () => {
+  await initDb();
+  search.clearCache();
+  search.markSearched(0);
+  search.searchOnGitHub = async () => [{ ...fakeItem, id: 4242, language: 'Elixir' }];
+  const app = await build();
+  const res = await app.inject({ url: '/api/search?q=elixirish' });
+  await app.close();
+  assert.strictEqual(res.json().repos[0].language, 'Elixir');
+  assert.strictEqual((await get("SELECT language FROM repositories WHERE id = '4242'")).language, 'Elixir');
+});

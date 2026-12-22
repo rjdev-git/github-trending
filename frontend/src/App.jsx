@@ -19,18 +19,23 @@ function RepoRow({ repo, rank }) {
           </span>
         )}
       </div>
-      <div className="col-span-7 min-w-0">
+      <div className="col-span-7 md:col-span-6 min-w-0">
         <a href={repo.url} target="_blank" rel="noreferrer" title={repo.fullName} className="font-semibold text-[var(--ink)] truncate block">
           {repo.fullName}
         </a>
-        <p title={repo.description} className="text-sm text-[var(--ink)]/60 truncate">{repo.description || 'No description'}</p>
+        <p title={repo.description} className="text-sm text-[var(--ink)]/60 truncate">
+          {repo.language && <span className="text-[var(--ink)]">{repo.language} · </span>}
+          {repo.description || 'No description'}
+        </p>
       </div>
-      <div className="hidden md:block md:col-span-1 min-w-0">
-        <span className="text-xs px-2 py-0.5 border border-[var(--hairline)] text-[var(--ink)] whitespace-nowrap">
-          {repo.category}
-        </span>
+      <div className="hidden md:flex md:col-span-3 min-w-0 flex-wrap gap-1">
+        {repo.categories.map((c) => (
+          <span key={c} className="text-xs px-2 py-0.5 border border-[var(--hairline)] text-[var(--ink)] whitespace-nowrap">
+            {c}
+          </span>
+        ))}
       </div>
-      <div className="col-span-3 text-right font-mono text-sm md:text-base text-[var(--ink)] [font-variant-numeric:tabular-nums]">
+      <div className="col-span-3 md:col-span-2 text-right font-mono text-sm md:text-base text-[var(--ink)] [font-variant-numeric:tabular-nums]">
         {repo.stars.toLocaleString()}
         <span aria-hidden="true" className="ml-1 text-[var(--star)]">★</span>
       </div>
@@ -40,6 +45,8 @@ function RepoRow({ repo, rank }) {
 
 export default function App() {
   const [category, setCategory] = useState('All');
+  const [language, setLanguage] = useState('All');
+  const [languages, setLanguages] = useState([]);
   const [page, setPage] = useState(1);
   const [data, setData] = useState({ repos: [], total: 0, totalPages: 1 });
   const [loading, setLoading] = useState(true);
@@ -62,7 +69,7 @@ export default function App() {
     if (prev) prev.abort();
     setLoading(true);
     setError(null);
-    fetch(`/api/trending?category=${encodeURIComponent(category)}&page=${page}&pageSize=${PAGE_SIZE}`, { signal: mine.signal })
+    fetch(`/api/trending?category=${encodeURIComponent(category)}&language=${encodeURIComponent(language)}&page=${page}&pageSize=${PAGE_SIZE}`, { signal: mine.signal })
       .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then((d) => setData(d))
       .catch((e) => { if (e.name !== 'AbortError') setError(e.message); })
@@ -73,7 +80,15 @@ export default function App() {
   useEffect(() => {
     load();
     return () => abortRef.current?.abort();
-  }, [category, page]);
+  }, [category, language, page]);
+
+  // The leaderboard still works without the list, so a failure just hides the filter.
+  useEffect(() => {
+    fetch('/api/languages')
+      .then((r) => (r.ok ? r.json() : { languages: [] }))
+      .then((d) => setLanguages(d.languages))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => { setPageInput(String(page)); }, [page]);
 
@@ -131,7 +146,7 @@ export default function App() {
         </h1>
         {data.total > 0 && (
           <p className="mt-3 text-sm text-[var(--ink)]/60">
-            {data.total.toLocaleString()} {category === 'All' ? '' : `${category} `}projects with {data.minStars?.toLocaleString()}+ stars
+            {data.total.toLocaleString()} {language === 'All' ? '' : `${language} `}projects{category === 'All' ? '' : ` in ${category}`} with {data.minStars?.toLocaleString()}+ stars
           </p>
         )}
 
@@ -152,6 +167,19 @@ export default function App() {
             </button>
           ))}
           <div className="hidden md:block flex-1" />
+          {languages.length > 0 && (
+            <select
+              value={language}
+              onChange={(e) => { setLanguage(e.target.value); setPage(1); clearSearch(); }}
+              aria-label="Programming language"
+              className="px-3 py-1.5 text-sm border border-[var(--hairline)] bg-transparent w-full md:w-44"
+            >
+              <option value="All">All languages</option>
+              {languages.map((l) => (
+                <option key={l.name} value={l.name}>{l.name} ({l.count.toLocaleString()})</option>
+              ))}
+            </select>
+          )}
           <input
             value={query}
             placeholder="Search a repo…"
@@ -175,9 +203,9 @@ export default function App() {
         {/* table */}
         <div className="mt-6 md:mt-8 grid grid-cols-12 gap-2 md:gap-3 px-3 md:px-4 py-2 border-b border-[var(--hairline)] text-[10px] uppercase tracking-widest text-[var(--ink)]/60">
           <div className="col-span-2 md:col-span-1">#</div>
-          <div className="col-span-7">Repository</div>
-          <div className="hidden md:block md:col-span-1">Category</div>
-          <div className="col-span-3 text-right">Stars</div>
+          <div className="col-span-7 md:col-span-6">Repository</div>
+          <div className="hidden md:block md:col-span-3">Category</div>
+          <div className="col-span-3 md:col-span-2 text-right">Stars</div>
         </div>
 
         {(loading || searching) && <div className="py-12 text-center text-sm text-[var(--ink)]/50">Loading…</div>}
