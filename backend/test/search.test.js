@@ -10,7 +10,7 @@ process.env.DB_PATH = tmpDb;
 process.env.APP_NO_AUTOSTART = '1';
 process.on('exit', () => fs.rmSync(path.dirname(tmpDb), { recursive: true, force: true }));
 
-const { initDb, query, get } = require('../src/db');
+const { initDb, query, get, upsertRepo, recordStars } = require('../src/db');
 const search = require('../src/search');
 const { build } = require('../src/server');
 
@@ -45,7 +45,7 @@ test('canSearch boundary: exactly 5000ms → ok (window rejects only < 5000ms)',
   assert.deepStrictEqual(search.canSearch(now), { ok: true });
 });
 
-test('saveRepos twice with same item → 1 repo row, 2 snapshots', async () => {
+test('saveRepos twice with same item → 1 repo row, 1 snapshot for the day', async () => {
   await initDb();
   const first = await search.saveRepos([fakeItem]);
   const second = await search.saveRepos([fakeItem]);
@@ -54,7 +54,7 @@ test('saveRepos twice with same item → 1 repo row, 2 snapshots', async () => {
   const repoRow = await get(`SELECT COUNT(*) AS n FROM repositories`);
   assert.strictEqual(repoRow.n, 1, 'repository rows');
   const snapRow = await get(`SELECT COUNT(*) AS n FROM star_snapshots`);
-  assert.strictEqual(snapRow.n, 2, 'snapshot rows (one per save)');
+  assert.strictEqual(snapRow.n, 1, 'snapshot rows (one per day)');
   const idRow = await get(`SELECT id FROM repositories`);
   assert.strictEqual(idRow.id, '999');
 });
@@ -175,4 +175,77 @@ test('route: empty q → 400 and stale cache entry is treated as miss', async ()
   assert.notStrictEqual(search.searchCache.get('stale'), stale, 'stale entry replaced');
 
   await app.close();
+});
+
+async function seedRanked(id, fullName, stars) {
+  await upsertRepo({ id, name: fullName.split('/')[1], full_name: fullName, description: null, html_url: `https://github.com/${fullName}`, created_at: '2020-01-01T00:00:00Z', category: 'Others' });
+  await recordStars(id, stars);
+}
+
+test('route: five ranked name matches answer from our own data, with real ranks', async () => {
+  await initDb();
+  search.clearCache();
+  search.markSearched(Date.now()); // cooldown active: our own data must not need it
+  let calls = 0;
+  search.searchOnGitHub = async () => { calls++; return []; };
+  await seedRanked('top', 'o/unrelated', 90000);
+  for (let i = 0; i < 6; i++) await seedRanked(`v${i}`, `o/Vue-${i}`, 50000 - i);
+  const app = await build();
+  const res = await app.inject({ url: '/api/search?q=vue' });
+  await app.close();
+  assert.strictEqual(calls, 0);
+  assert.deepStrictEqual(res.json().repos.map((r) => [r.fullName, r.rank]), [
+    ['o/Vue-0', 2], ['o/Vue-1', 3], ['o/Vue-2', 4], ['o/Vue-3', 5], ['o/Vue-4', 6],
+  ]);
+});
+
+test('route: during the cooldown, partial matches from our data beat an error', async () => {
+  await initDb();
+  search.clearCache();
+  search.markSearched(Date.now());
+  await seedRanked('solo', 'o/zebra', 60000);
+  const app = await build();
+  const res = await app.inject({ url: '/api/search?q=zebra' });
+  await app.close();
+  assert.strictEqual(res.statusCode, 200);
+  assert.deepStrictEqual(res.json().repos.map((r) => r.fullName), ['o/zebra']);
+  assert.strictEqual(search.searchCache.has('zebra'), false, 'a partial answer must not be cached');
+});
+
+test('route: % and _ in a query are literal, not wildcards', async () => {
+  await initDb();
+  search.clearCache();
+  search.markSearched(0);
+  let calls = 0;
+  search.searchOnGitHub = async () => { calls++; return []; };
+  const app = await build();
+  const res = await app.inject({ url: '/api/search?q=%25' });
+  await app.close();
+  assert.strictEqual(calls, 1);
+  assert.strictEqual(res.json().count, 0);
+});
+
+test('route: a small repo found on GitHub has no rank', async () => {
+  await initDb();
+  search.clearCache();
+  search.markSearched(0);
+  search.searchOnGitHub = async () => [fakeItem];
+  const app = await build();
+  const res = await app.inject({ url: '/api/search?q=tiny' });
+  await app.close();
+  assert.strictEqual(res.json().repos[0].rank, null);
+});
+
+test('route: a repeated q parameter is rejected, not a crash', async () => {
+  const app = await build();
+  const res = await app.inject({ url: '/api/search?q=a&q=b' });
+  await app.close();
+  assert.strictEqual(res.statusCode, 400);
+});
+
+test('the search cache stays bounded', () => {
+  search.clearCache();
+  for (let i = 0; i < 700; i++) search.cacheResult(`q${i}`, { repos: [] });
+  assert.strictEqual(search.searchCache.size, 500);
+  assert.ok(search.searchCache.has('q699'));
 });

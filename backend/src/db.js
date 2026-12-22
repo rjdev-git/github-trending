@@ -7,6 +7,8 @@ const DB_PATH = process.env.DB_PATH || path.join(__dirname, '..', 'trending.db')
 const SCHEMA_PATH = path.join(__dirname, '..', 'db', 'schema.sql');
 
 const db = new DatabaseSync(DB_PATH);
+// The crawler and the server write to the same file: wait for a lock instead of failing.
+db.exec('PRAGMA busy_timeout = 5000');
 
 function initDb() {
     const schema = fs.readFileSync(SCHEMA_PATH, 'utf8');
@@ -16,6 +18,23 @@ function initDb() {
     if (!columns.includes('readme_checked')) {
         db.exec('ALTER TABLE repositories ADD COLUMN readme_checked INTEGER NOT NULL DEFAULT 0');
     }
+    if (!columns.includes('unavailable')) {
+        db.exec('ALTER TABLE repositories ADD COLUMN unavailable INTEGER NOT NULL DEFAULT 0');
+    }
+    // Ranking used to read the newest snapshot of every repo; it now reads the repo row.
+    if (!columns.includes('stars')) {
+        db.exec(`
+            BEGIN;
+            ALTER TABLE repositories ADD COLUMN stars INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE repositories ADD COLUMN stars_updated_at DATETIME;
+            UPDATE repositories SET (stars, stars_updated_at) = (
+                SELECT star_count, captured_at FROM star_snapshots
+                WHERE repo_id = repositories.id ORDER BY captured_at DESC, id DESC LIMIT 1
+            ) WHERE id IN (SELECT repo_id FROM star_snapshots);
+            COMMIT;
+        `);
+    }
+    db.exec('CREATE INDEX IF NOT EXISTS idx_repos_rank ON repositories(unavailable, stars DESC, created_at DESC)');
     return Promise.resolve();
 }
 
@@ -55,18 +74,36 @@ async function upsertRepo(repo) {
          VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            name=excluded.name, full_name=excluded.full_name, description=excluded.description,
-           html_url=excluded.html_url, created_at=excluded.created_at,
+           html_url=excluded.html_url, created_at=excluded.created_at, unavailable=0,
            -- a README-refined category must survive later metadata-only crawls
            category=CASE WHEN repositories.readme_checked=1 THEN repositories.category ELSE excluded.category END`,
         [repo.id, repo.name, repo.full_name, repo.description, repo.html_url, repo.created_at, repo.category || 'Others']
     );
 }
 
-async function insertSnapshot(repoId, starCount) {
+// Refresh of a repo we already track: its category and creation date stay as they are.
+async function updateRepoDetails(repo) {
     await run(
-        `INSERT INTO star_snapshots (repo_id, star_count, captured_at) VALUES (?, ?, CURRENT_TIMESTAMP)`,
-        [repoId, starCount]
+        `UPDATE repositories SET name=?, full_name=?, description=?, html_url=?, unavailable=0 WHERE id=?`,
+        [repo.name, repo.full_name, repo.description, repo.html_url, repo.id]
     );
+}
+
+// Hides the repo from the leaderboard; its snapshots stay in case it comes back.
+async function setUnavailable(repoId) {
+    await run('UPDATE repositories SET unavailable=1 WHERE id=?', [repoId]);
+}
+
+// Sets the current star count and keeps one history row per repo per UTC day.
+async function recordStars(repoId, starCount) {
+    await run('UPDATE repositories SET stars=?, stars_updated_at=CURRENT_TIMESTAMP WHERE id=?', [starCount, repoId]);
+    const today = await run(
+        `UPDATE star_snapshots SET star_count=?, captured_at=CURRENT_TIMESTAMP WHERE repo_id=? AND captured_at >= date('now')`,
+        [starCount, repoId]
+    );
+    if (Number(today.changes) === 0) {
+        await run('INSERT INTO star_snapshots (repo_id, star_count) VALUES (?, ?)', [repoId, starCount]);
+    }
 }
 
 // readme_checked=1 also when the repo simply has no README, so it is not retried forever.
@@ -74,4 +111,4 @@ async function setCategory(repoId, category, readmeChecked) {
     await run('UPDATE repositories SET category=?, readme_checked=? WHERE id=?', [category, readmeChecked ? 1 : 0, repoId]);
 }
 
-module.exports = { db, initDb, query, get, run, upsertRepo, insertSnapshot, setCategory };
+module.exports = { db, initDb, query, get, run, upsertRepo, updateRepoDetails, setUnavailable, recordStars, setCategory };
