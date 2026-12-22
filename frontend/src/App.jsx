@@ -1,204 +1,210 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-const WINDOWS = [
-  { label: '24H', key: '24h' },
-  { label: '7D', key: '7d' },
-  { label: '1M', key: '30d' },
-];
+const CATEGORIES = ['All', 'AI', 'Mobile', 'Security', 'Trading', 'DevTools', 'Education', 'Others'];
 
-const CATEGORIES = ['All', 'AI', 'Security', 'Trading', 'DevTools', 'Education', 'Others'];
-
-function categoryBadge(cat) {
-  const map = {
-    AI: 'bg-purple-900/60 text-amber-200 border-amber-700/60',
-    Security: 'bg-red-900/60 text-red-200 border-red-700/60',
-    Trading: 'bg-yellow-900/60 text-yellow-200 border-yellow-700/60',
-    DevTools: 'bg-blue-900/60 text-blue-200 border-blue-700/60',
-    Education: 'bg-green-900/60 text-green-200 border-green-700/60',
-    Others: 'bg-stone-800/60 text-stone-300 border-stone-600/60',
-  };
-  return map[cat] || map.Others;
-}
-
-function momentumColor(delta) {
-  if (delta > 0) return 'text-emerald-300';
-  if (delta < 0) return 'text-rose-300';
-  return 'text-stone-400';
-}
+const pad2 = (n) => String(n).padStart(2, '0');
 
 function RepoRow({ repo, rank }) {
-  const delta = repo.momentum;
+  const top3 = rank <= 3;
   return (
-    <div className="grid grid-cols-12 gap-3 items-center px-4 py-3 border-b border-amber-900/30 hover:bg-amber-900/10 transition-colors">
-      <div className="col-span-1 text-amber-700/70 font-serif text-sm">{rank}</div>
-      <div className="col-span-4 min-w-0">
-        <a href={repo.url} target="_blank" rel="noreferrer" className="text-amber-100 font-serif font-semibold hover:text-amber-300 truncate block">
+    <div className={`grid grid-cols-12 gap-2 md:gap-3 items-center px-3 md:px-4 py-3 md:py-4 border-b border-[var(--hairline)] ${top3 ? 'bg-black/[0.03]' : ''}`}>
+      <div className="col-span-1 min-w-0">
+        {top3 ? (
+          <span className="inline-flex h-7 w-7 items-center justify-center bg-black text-[#FAF9F6] font-mono text-sm">{pad2(rank)}</span>
+        ) : (
+          <span className="font-mono text-sm text-[var(--ink)]">{pad2(rank)}</span>
+        )}
+      </div>
+      <div className="col-span-8 md:col-span-7 min-w-0">
+        <a href={repo.url} target="_blank" rel="noreferrer" title={repo.fullName} className="font-semibold text-[var(--ink)] truncate block">
           {repo.fullName}
         </a>
-        <p className="text-stone-400 text-sm truncate italic">{repo.description || 'No description'}</p>
+        <p title={repo.description} className="text-sm text-[var(--ink)]/60 truncate">{repo.description || 'No description'}</p>
       </div>
-      <div className="col-span-2">
-        <span className={`text-xs px-2 py-0.5 rounded border ${categoryBadge(repo.category)}`}>
+      <div className="hidden md:block md:col-span-1 min-w-0">
+        <span className="text-xs px-2 py-0.5 border border-[var(--hairline)] text-[var(--ink)] whitespace-nowrap">
           {repo.category}
         </span>
       </div>
-      <div className="col-span-2 text-right font-mono text-amber-200">{repo.stars.toLocaleString()}</div>
-      <div className={`col-span-2 text-right font-mono ${momentumColor(delta)}`}>
-        {delta >= 0 ? '+' : ''}{delta.toLocaleString()}
-      </div>
-      <div className="col-span-1 text-right text-xs text-stone-500">
-        {repo.hasBaseline ? 'tracked' : 'new'}
+      <div className="col-span-3 text-right font-mono text-sm md:text-base text-[var(--ink)] [font-variant-numeric:tabular-nums]">
+        {repo.stars.toLocaleString()}
+        <span aria-hidden="true" className="ml-1 text-[var(--star)]">★</span>
       </div>
     </div>
   );
 }
 
 export default function App() {
-  const [windowKey, setWindowKey] = useState('24h');
   const [category, setCategory] = useState('All');
   const [page, setPage] = useState(1);
   const [data, setData] = useState({ repos: [], total: 0, totalPages: 1 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [fetching, setFetching] = useState(false);
   const [fetchMsg, setFetchMsg] = useState('');
-
-  useEffect(() => { setPage(1); }, [windowKey, category]);
+  const [query, setQuery] = useState('');
+  const [searchMode, setSearchMode] = useState(false);
+  const [searchData, setSearchData] = useState(null);
+  const [searching, setSearching] = useState(false);
+  const abortRef = useRef(null);
+  const debounceRef = useRef(null);
 
   const load = () => {
+    // New request supersedes any in-flight one; in-flight is aborted by ref.
+    const mine = new AbortController();
+    const prev = abortRef.current;
+    abortRef.current = mine;
+    if (prev) prev.abort();
     setLoading(true);
     setError(null);
-    fetch(`/api/trending?window=${windowKey}&category=${encodeURIComponent(category)}&limit=100&page=${page}&pageSize=20`)
+    fetch(`/api/trending?category=${encodeURIComponent(category)}&limit=100&page=${page}&pageSize=20`, { signal: mine.signal })
       .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then((d) => setData(d))
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
+      .catch((e) => { if (e.name !== 'AbortError') setError(e.message); })
+      .finally(() => { if (abortRef.current === mine) setLoading(false); });
   };
 
-  useEffect(() => { load(); }, [windowKey, category, page]);
+  // load() already aborts any in-flight request via abortRef; cleanup covers unmount.
+  useEffect(() => {
+    load();
+    return () => abortRef.current?.abort();
+  }, [category, page]);
 
-  const fetchRepos = async () => {
-    setFetching(true);
-    setFetchMsg('Summoning repositories…');
-    try {
-      const r = await fetch('/api/fetch', { method: 'POST' });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error || 'Failed');
-      setFetchMsg('Done. Refreshing…');
-      load();
-    } catch (e) {
-      setFetchMsg(`Error: ${e.message}`);
-    } finally {
-      setFetching(false);
-    }
+  // Cleanup the debounce timer on unmount.
+  useEffect(() => () => clearTimeout(debounceRef.current), []);
+
+  // Debounced by the input's onChange (500ms); visits /api/search once per pause.
+  const runSearch = (v) => {
+    const t = v.trim();
+    if (!t) { setSearchMode(false); setSearchData(null); return; }
+    setSearching(true);
+    fetch('/api/search?q=' + encodeURIComponent(t))
+      .then(async (r) => {
+        if (!r.ok) {
+          let msg = `HTTP ${r.status}`;
+          try { const j = await r.json(); if (j.error) msg = j.error; } catch { /* html/plain body → keep HTTP status */ }
+          throw new Error(msg);
+        }
+        return r.json();
+      })
+      .then((d) => { setSearchData(d); setSearchMode(true); })
+      .catch((e) => { setSearchData(null); setFetchMsg(`Search: ${e.message}`); })
+      .finally(() => setSearching(false));
   };
+
+  // Back to leaderboard keeps the query text in the input.
+  const clearSearch = () => { setSearchMode(false); setSearchData(null); };
 
   return (
-    <div className="min-h-screen bg-[#1a1410] text-amber-100 relative overflow-hidden">
-      {/* parchment + candlelight */}
-      <div className="pointer-events-none fixed inset-0">
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(217,119,6,0.15),_transparent_60%)]" />
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom,_rgba(120,53,15,0.4),_transparent_70%)]" />
-        <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-amber-700/60 to-transparent" />
-      </div>
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
+      <main className="max-w-6xl mx-auto px-4 md:px-6 py-6 md:py-10">
+        <span className="text-xs uppercase tracking-widest text-[var(--ink)]/60">01 — Total stars</span>
+        <h1 className="mt-3 text-2xl md:text-4xl font-bold tracking-tight leading-[1.1] [text-wrap:balance]">
+          The fastest-growing GitHub repos, ranked by{' '}
+          <span className="bg-[var(--lime)] px-2">stars</span>
+        </h1>
 
-      <header className="relative border-b border-amber-900/50 px-6 py-6 backdrop-blur bg-[#1a1410]/80">
-        <div className="max-w-6xl mx-auto flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div>
-            <h1 className="text-3xl font-serif font-bold tracking-wide text-amber-200 drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]">
-              ⚜ GitHub Momentum ⚜
-            </h1>
-            <p className="text-amber-400/70 text-sm italic font-serif">Repositories gaining stars fastest, in the age of discovery.</p>
-          </div>
-          <div className="flex flex-wrap gap-2 items-center">
-            <button
-              onClick={fetchRepos}
-              disabled={fetching}
-              className="px-4 py-1.5 rounded border border-amber-700/60 bg-amber-900/40 text-amber-200 text-sm font-serif hover:bg-amber-800/60 disabled:opacity-50 transition-colors shadow-[0_0_8px_rgba(217,119,6,0.2)]"
-            >
-              {fetching ? 'Fetching…' : 'Fetch Repos'}
-            </button>
-            {WINDOWS.map((w) => (
-              <button
-                key={w.key}
-                onClick={() => setWindowKey(w.key)}
-                className={`px-3 py-1.5 rounded border text-sm font-serif transition-colors ${
-                  windowKey === w.key
-                    ? 'bg-amber-700/40 border-amber-400 text-amber-100 shadow-[0_0_12px_rgba(217,119,6,0.4)]'
-                    : 'border-amber-900/60 text-amber-400/70 hover:text-amber-200'
-                }`}
-              >
-                {w.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        {fetchMsg && (
-          <div className="max-w-6xl mx-auto mt-2 text-xs italic text-amber-400/80">{fetchMsg}</div>
-        )}
-        <div className="max-w-6xl mx-auto mt-3 flex flex-wrap gap-2">
-          {CATEGORIES.map((c) => (
+        {/* filters */}
+        <div className="mt-6 md:mt-10 flex flex-wrap items-center gap-2 md:gap-4">
+          {CATEGORIES.map((c, i) => (
             <button
               key={c}
-              onClick={() => setCategory(c)}
-              className={`px-3 py-1 rounded border text-xs font-serif transition-colors ${
+              onClick={() => { setCategory(c); setPage(1); clearSearch(); }}
+              aria-pressed={category === c}
+              className={`px-2 md:px-3 py-1 text-[11px] md:text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black ${
                 category === c
-                  ? 'bg-amber-600/30 border-amber-400 text-amber-100'
-                  : 'border-amber-900/50 text-amber-400/60 hover:text-amber-200'
+                  ? 'bg-black text-[#FAF9F6]'
+                  : 'border border-[var(--hairline)] text-[var(--ink)] hover:bg-black/[0.03]'
               }`}
             >
-              {c}
+              {String(i + 1).padStart(2, '0')} {c}
             </button>
           ))}
+          <div className="hidden md:block flex-1" />
+          <input
+            value={query}
+            placeholder="Search a repo…"
+            onChange={(e) => {
+              const v = e.target.value;
+              setQuery(v);
+              clearTimeout(debounceRef.current);
+              debounceRef.current = setTimeout(() => runSearch(v), 500);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') { clearTimeout(debounceRef.current); setQuery(''); runSearch(''); }
+            }}
+            className="px-3 py-1.5 text-sm border border-[var(--hairline)] bg-transparent min-w-0 flex-1 md:flex-none md:w-56"
+            aria-label="Search repositories"
+          />
         </div>
-      </header>
-
-      <main className="relative max-w-6xl mx-auto px-6 py-6">
-        <div className="grid grid-cols-12 gap-3 px-4 py-2 text-xs uppercase tracking-widest text-amber-700/70 border-b border-amber-900/40 font-serif">
-          <div className="col-span-1">#</div>
-          <div className="col-span-4">Repository</div>
-          <div className="col-span-2">Category</div>
-          <div className="col-span-2 text-right">Stars</div>
-          <div className="col-span-2 text-right">Momentum</div>
-          <div className="col-span-1 text-right">Status</div>
-        </div>
-
-        {loading && <div className="py-12 text-center text-amber-400/60 font-serif italic">Loading…</div>}
-        {error && <div className="py-12 text-center text-rose-400">{error}</div>}
-        {!loading && !error && data.repos.length === 0 && (
-          <div className="py-12 text-center text-amber-400/60 font-serif italic">No data yet. Fetch repositories.</div>
+        {fetchMsg && (
+          <div role="status" aria-live="polite" className="mt-3 text-xs text-[var(--ink)]/60">{fetchMsg}</div>
         )}
-        {!loading && !error && data.repos.map((repo, i) => (
-          <RepoRow key={repo.id} repo={repo} rank={(page - 1) * 20 + i + 1} />
-        ))}
 
-        {data.totalPages > 1 && (
-          <div className="flex items-center justify-between mt-6 text-sm font-serif">
-            <span className="text-amber-400/60">
-              Page {data.page} of {data.totalPages} · {data.total} repos
+        {/* table */}
+        <div className="mt-6 md:mt-8 grid grid-cols-12 gap-2 md:gap-3 px-3 md:px-4 py-2 border-b border-[var(--hairline)] text-[10px] uppercase tracking-widest text-[var(--ink)]/60">
+          <div className="col-span-1">#</div>
+          <div className="col-span-8 md:col-span-7">Repository</div>
+          <div className="hidden md:block md:col-span-1">Category</div>
+          <div className="col-span-3 text-right">Stars</div>
+        </div>
+
+        {(loading || searching) && <div className="py-12 text-center text-sm text-[var(--ink)]/50">Loading…</div>}
+        {error && <div className="py-12 text-center text-sm text-red-700">{error}</div>}
+        {searchMode && searchData ? (
+          <>
+            <button
+              onClick={clearSearch}
+              className="mt-4 mb-2 text-xs underline text-[var(--ink)]/70 hover:text-[var(--ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
+            >
+              ← Back to leaderboard
+            </button>
+            {searchData.repos.length === 0 && (
+              <div className="py-12 text-center text-sm text-[var(--ink)]/50">No repos match “{query.trim()}”.</div>
+            )}
+            {searchData.repos.map((repo, i) => (
+              <RepoRow key={repo.id} repo={repo} rank={i + 1} />
+            ))}
+          </>
+        ) : (
+          <>
+            {!loading && !error && data.repos.length === 0 && (
+              <div className="py-12 text-center text-sm text-[var(--ink)]/50">No data yet. The crawler runs three times a day.</div>
+            )}
+            {!loading && !error && data.repos.map((repo, i) => (
+              <RepoRow key={repo.id} repo={repo} rank={(page - 1) * 20 + i + 1} />
+            ))}
+          </>
+        )}
+
+        {!searchMode && data.totalPages > 1 && (
+          <div className="flex items-center justify-between mt-6 pt-6 border-t border-[var(--hairline)] text-sm">
+            <button
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              aria-label="Previous page"
+              className="px-3 py-1.5 border border-[var(--hairline)] hover:bg-black/[0.03] disabled:opacity-40 disabled:cursor-not-allowed transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
+            >
+              Previous
+            </button>
+            <span className="font-mono text-sm text-[var(--ink)]/70">
+              {pad2(data.page)} / {pad2(data.totalPages)}
             </span>
-            <div className="flex gap-2">
-              <button
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="px-3 py-1.5 rounded border border-amber-900/60 text-amber-300 disabled:opacity-40 hover:bg-amber-900/30"
-              >
-                Prev
-              </button>
-              <button
-                disabled={page >= data.totalPages}
-                onClick={() => setPage((p) => Math.min(data.totalPages, p + 1))}
-                className="px-3 py-1.5 rounded border border-amber-900/60 text-amber-300 disabled:opacity-40 hover:bg-amber-900/30"
-              >
-                Next
-              </button>
-            </div>
+            <button
+              disabled={page >= data.totalPages}
+              onClick={() => setPage((p) => Math.min(data.totalPages, p + 1))}
+              aria-label="Next page"
+              className="px-3 py-1.5 border border-[var(--hairline)] hover:bg-black/[0.03] disabled:opacity-40 disabled:cursor-not-allowed transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
+            >
+              Next
+            </button>
           </div>
         )}
       </main>
 
-      <footer className="relative border-t border-amber-900/40 px-6 py-4 text-center text-xs text-amber-700/60 font-serif italic">
-        ⚜ In the spirit of the Renaissance ⚜
+      <footer className="border-t border-[var(--hairline)]">
+        <div className="max-w-6xl mx-auto px-4 md:px-6 py-4 text-xs uppercase tracking-widest text-[var(--ink)]/50">
+          03 — GitHub Trending data
+        </div>
       </footer>
     </div>
   );

@@ -25,4 +25,17 @@ async function getRepo(fullName) {
     return res.data;
 }
 
-module.exports = { searchRecentRepos, getRepo };
+// First README chunk is enough for keyword matching and keeps memory small.
+const README_CHARS = 3000;
+
+async function getReadme(fullName) {
+    const res = await axios.get(`${BASE}/repos/${fullName}/readme`, {
+        headers: { ...headers(), Accept: 'application/vnd.github.raw' },
+        timeout: 30000,
+        responseType: 'text',
+        transformResponse: [(d) => d],
+    });
+    return typeof res.data === 'string' ? res.data.slice(0, README_CHARS).toLowerCase() : '';
+}
+
+module.exports = { searchRecentRepos, getRepo, getReadme };

@@ -2,7 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
 
-const DB_PATH = path.join(__dirname, '..', 'trending.db');
+// DB_PATH env lets tests point node:sqlite at a temp file before requiring this module.
+const DB_PATH = process.env.DB_PATH || path.join(__dirname, '..', 'trending.db');
 const SCHEMA_PATH = path.join(__dirname, '..', 'db', 'schema.sql');
 
 const db = new DatabaseSync(DB_PATH);
@@ -10,6 +11,11 @@ const db = new DatabaseSync(DB_PATH);
 function initDb() {
     const schema = fs.readFileSync(SCHEMA_PATH, 'utf8');
     db.exec(schema);
+    // Existing databases predate the README check; add the column on first boot.
+    const columns = db.prepare('PRAGMA table_info(repositories)').all().map((c) => c.name);
+    if (!columns.includes('readme_checked')) {
+        db.exec('ALTER TABLE repositories ADD COLUMN readme_checked INTEGER NOT NULL DEFAULT 0');
+    }
     return Promise.resolve();
 }
 
@@ -49,7 +55,9 @@ async function upsertRepo(repo) {
          VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            name=excluded.name, full_name=excluded.full_name, description=excluded.description,
-           html_url=excluded.html_url, created_at=excluded.created_at, category=excluded.category`,
+           html_url=excluded.html_url, created_at=excluded.created_at,
+           -- a README-refined category must survive later metadata-only crawls
+           category=CASE WHEN repositories.readme_checked=1 THEN repositories.category ELSE excluded.category END`,
         [repo.id, repo.name, repo.full_name, repo.description, repo.html_url, repo.created_at, repo.category || 'Others']
     );
 }
@@ -61,4 +69,9 @@ async function insertSnapshot(repoId, starCount) {
     );
 }
 
-module.exports = { db, initDb, query, get, run, upsertRepo, insertSnapshot };
+// readme_checked=1 also when the repo simply has no README, so it is not retried forever.
+async function setCategory(repoId, category, readmeChecked) {
+    await run('UPDATE repositories SET category=?, readme_checked=? WHERE id=?', [category, readmeChecked ? 1 : 0, repoId]);
+}
+
+module.exports = { db, initDb, query, get, run, upsertRepo, insertSnapshot, setCategory };
