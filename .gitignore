@@ -3,4 +3,5 @@ node_modules/
 *.db
 dist/
 deployment/
+release/
 .commandcode/
