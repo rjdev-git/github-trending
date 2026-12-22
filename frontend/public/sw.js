@@ -4,7 +4,7 @@
 // Old asset entries are pruned on activate so storage stays bounded across
 // deploys (newest 20 kept).
 // shortcut: icons are SVG only; some older browsers want PNG 192/512 icons.
-const CACHE = 'gt-cache-v3';
+const CACHE = 'gt-cache-v4';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.add('/')));
@@ -52,7 +52,10 @@ self.addEventListener('fetch', (e) => {
     if (url.pathname.startsWith('/api/')) {
       try {
         const res = await fetch(request);
-        if (res.ok) cache.put(request, res.clone());
+        // Only the first page of each list is kept for offline use: caching every
+        // page and search a visitor opens would grow without limit.
+        const firstPage = url.pathname === '/api/trending' && url.searchParams.get('page') === '1';
+        if (res.ok && firstPage) cache.put(request, res.clone());
         return res;
       } catch {
         const cached = await caches.match(request);

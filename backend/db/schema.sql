@@ -7,7 +7,9 @@ CREATE TABLE IF NOT EXISTS repositories (
     created_at DATETIME NOT NULL,
     category TEXT NOT NULL DEFAULT 'Others',
     readme_checked INTEGER NOT NULL DEFAULT 0,
-    unavailable INTEGER NOT NULL DEFAULT 0
+    unavailable INTEGER NOT NULL DEFAULT 0,
+    stars INTEGER NOT NULL DEFAULT 0,
+    stars_updated_at DATETIME
 );
 
 CREATE INDEX IF NOT EXISTS idx_repos_category ON repositories(category);

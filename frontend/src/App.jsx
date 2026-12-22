@@ -2,20 +2,24 @@ import { useEffect, useRef, useState } from 'react';
 
 const CATEGORIES = ['All', 'AI', 'Mobile', 'Security', 'Trading', 'DevTools', 'Education', 'Others'];
 
+const PAGE_SIZE = 50;
+
 const pad2 = (n) => String(n).padStart(2, '0');
 
 function RepoRow({ repo, rank }) {
-  const top3 = rank <= 3;
+  const top3 = rank !== null && rank <= 3;
   return (
     <div className={`grid grid-cols-12 gap-2 md:gap-3 items-center px-3 md:px-4 py-3 md:py-4 border-b border-[var(--hairline)] ${top3 ? 'bg-black/[0.03]' : ''}`}>
-      <div className="col-span-1 min-w-0">
+      <div className="col-span-2 md:col-span-1 min-w-0">
         {top3 ? (
           <span className="inline-flex h-7 w-7 items-center justify-center bg-black text-[#FAF9F6] font-mono text-sm">{pad2(rank)}</span>
         ) : (
-          <span className="font-mono text-sm text-[var(--ink)]">{pad2(rank)}</span>
+          <span className="font-mono text-[11px] md:text-sm text-[var(--ink)]" title={rank === null ? 'Below the leaderboard threshold' : undefined}>
+            {rank === null ? '–' : pad2(rank)}
+          </span>
         )}
       </div>
-      <div className="col-span-8 md:col-span-7 min-w-0">
+      <div className="col-span-7 min-w-0">
         <a href={repo.url} target="_blank" rel="noreferrer" title={repo.fullName} className="font-semibold text-[var(--ink)] truncate block">
           {repo.fullName}
         </a>
@@ -41,12 +45,14 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [fetchMsg, setFetchMsg] = useState('');
+  const [pageInput, setPageInput] = useState('1');
   const [query, setQuery] = useState('');
   const [searchMode, setSearchMode] = useState(false);
   const [searchData, setSearchData] = useState(null);
   const [searching, setSearching] = useState(false);
   const abortRef = useRef(null);
   const debounceRef = useRef(null);
+  const searchAbortRef = useRef(null);
 
   const load = () => {
     // New request supersedes any in-flight one; in-flight is aborted by ref.
@@ -56,7 +62,7 @@ export default function App() {
     if (prev) prev.abort();
     setLoading(true);
     setError(null);
-    fetch(`/api/trending?category=${encodeURIComponent(category)}&limit=100&page=${page}&pageSize=20`, { signal: mine.signal })
+    fetch(`/api/trending?category=${encodeURIComponent(category)}&page=${page}&pageSize=${PAGE_SIZE}`, { signal: mine.signal })
       .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
       .then((d) => setData(d))
       .catch((e) => { if (e.name !== 'AbortError') setError(e.message); })
@@ -69,15 +75,30 @@ export default function App() {
     return () => abortRef.current?.abort();
   }, [category, page]);
 
-  // Cleanup the debounce timer on unmount.
-  useEffect(() => () => clearTimeout(debounceRef.current), []);
+  useEffect(() => { setPageInput(String(page)); }, [page]);
+
+  // Cleanup the debounce timer and any search on unmount.
+  useEffect(() => () => { clearTimeout(debounceRef.current); searchAbortRef.current?.abort(); }, []);
+
+  const goToPage = (n) => {
+    const next = Math.min(Math.max(Math.trunc(Number(n)) || 1, 1), data.totalPages);
+    setPageInput(String(next));
+    if (next === page) return;
+    setPage(next);
+    window.scrollTo(0, 0);
+  };
 
   // Debounced by the input's onChange (500ms); visits /api/search once per pause.
   const runSearch = (v) => {
     const t = v.trim();
-    if (!t) { setSearchMode(false); setSearchData(null); return; }
+    // A newer search, or clearing the box, must win over a slower older answer.
+    searchAbortRef.current?.abort();
+    setFetchMsg('');
+    if (!t) { setSearching(false); setSearchMode(false); setSearchData(null); return; }
+    const mine = new AbortController();
+    searchAbortRef.current = mine;
     setSearching(true);
-    fetch('/api/search?q=' + encodeURIComponent(t))
+    fetch('/api/search?q=' + encodeURIComponent(t), { signal: mine.signal })
       .then(async (r) => {
         if (!r.ok) {
           let msg = `HTTP ${r.status}`;
@@ -87,21 +108,32 @@ export default function App() {
         return r.json();
       })
       .then((d) => { setSearchData(d); setSearchMode(true); })
-      .catch((e) => { setSearchData(null); setFetchMsg(`Search: ${e.message}`); })
-      .finally(() => setSearching(false));
+      .catch((e) => { if (e.name !== 'AbortError') { setSearchData(null); setFetchMsg(`Search: ${e.message}`); } })
+      .finally(() => { if (searchAbortRef.current === mine) setSearching(false); });
   };
 
   // Back to leaderboard keeps the query text in the input.
-  const clearSearch = () => { setSearchMode(false); setSearchData(null); };
+  const clearSearch = () => {
+    clearTimeout(debounceRef.current);
+    searchAbortRef.current?.abort();
+    setSearching(false);
+    setSearchMode(false);
+    setSearchData(null);
+  };
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)]">
       <main className="max-w-6xl mx-auto px-4 md:px-6 py-6 md:py-10">
         <span className="text-xs uppercase tracking-widest text-[var(--ink)]/60">01 — Total stars</span>
         <h1 className="mt-3 text-2xl md:text-4xl font-bold tracking-tight leading-[1.1] [text-wrap:balance]">
-          The fastest-growing GitHub repos, ranked by{' '}
+          Every top GitHub project, ranked by{' '}
           <span className="bg-[var(--lime)] px-2">stars</span>
         </h1>
+        {data.total > 0 && (
+          <p className="mt-3 text-sm text-[var(--ink)]/60">
+            {data.total.toLocaleString()} {category === 'All' ? '' : `${category} `}projects with {data.minStars?.toLocaleString()}+ stars
+          </p>
+        )}
 
         {/* filters */}
         <div className="mt-6 md:mt-10 flex flex-wrap items-center gap-2 md:gap-4">
@@ -142,8 +174,8 @@ export default function App() {
 
         {/* table */}
         <div className="mt-6 md:mt-8 grid grid-cols-12 gap-2 md:gap-3 px-3 md:px-4 py-2 border-b border-[var(--hairline)] text-[10px] uppercase tracking-widest text-[var(--ink)]/60">
-          <div className="col-span-1">#</div>
-          <div className="col-span-8 md:col-span-7">Repository</div>
+          <div className="col-span-2 md:col-span-1">#</div>
+          <div className="col-span-7">Repository</div>
           <div className="hidden md:block md:col-span-1">Category</div>
           <div className="col-span-3 text-right">Stars</div>
         </div>
@@ -161,17 +193,17 @@ export default function App() {
             {searchData.repos.length === 0 && (
               <div className="py-12 text-center text-sm text-[var(--ink)]/50">No repos match “{query.trim()}”.</div>
             )}
-            {searchData.repos.map((repo, i) => (
-              <RepoRow key={repo.id} repo={repo} rank={i + 1} />
+            {searchData.repos.map((repo) => (
+              <RepoRow key={repo.id} repo={repo} rank={repo.rank ?? null} />
             ))}
           </>
         ) : (
           <>
             {!loading && !error && data.repos.length === 0 && (
-              <div className="py-12 text-center text-sm text-[var(--ink)]/50">No data yet. The crawler runs three times a day.</div>
+              <div className="py-12 text-center text-sm text-[var(--ink)]/50">Nothing here yet. The crawler runs three times a day.</div>
             )}
             {!loading && !error && data.repos.map((repo, i) => (
-              <RepoRow key={repo.id} repo={repo} rank={(page - 1) * 20 + i + 1} />
+              <RepoRow key={repo.id} repo={repo} rank={(page - 1) * PAGE_SIZE + i + 1} />
             ))}
           </>
         )}
@@ -180,18 +212,29 @@ export default function App() {
           <div className="flex items-center justify-between mt-6 pt-6 border-t border-[var(--hairline)] text-sm">
             <button
               disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              onClick={() => goToPage(page - 1)}
               aria-label="Previous page"
               className="px-3 py-1.5 border border-[var(--hairline)] hover:bg-black/[0.03] disabled:opacity-40 disabled:cursor-not-allowed transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
             >
               Previous
             </button>
-            <span className="font-mono text-sm text-[var(--ink)]/70">
-              {pad2(data.page)} / {pad2(data.totalPages)}
-            </span>
+            <form
+              onSubmit={(e) => { e.preventDefault(); goToPage(pageInput); }}
+              className="flex items-center gap-2 font-mono text-sm text-[var(--ink)]/70"
+            >
+              <input
+                value={pageInput}
+                onChange={(e) => setPageInput(e.target.value)}
+                onBlur={() => goToPage(pageInput)}
+                inputMode="numeric"
+                aria-label="Go to page"
+                className="w-14 px-2 py-1 text-center border border-[var(--hairline)] bg-transparent"
+              />
+              / {data.totalPages}
+            </form>
             <button
               disabled={page >= data.totalPages}
-              onClick={() => setPage((p) => Math.min(data.totalPages, p + 1))}
+              onClick={() => goToPage(page + 1)}
               aria-label="Next page"
               className="px-3 py-1.5 border border-[var(--hairline)] hover:bg-black/[0.03] disabled:opacity-40 disabled:cursor-not-allowed transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black"
             >
@@ -203,7 +246,7 @@ export default function App() {
 
       <footer className="border-t border-[var(--hairline)]">
         <div className="max-w-6xl mx-auto px-4 md:px-6 py-4 text-xs uppercase tracking-widest text-[var(--ink)]/50">
-          03 — GitHub Trending data
+          Star counts from GitHub, updated three times a day
         </div>
       </footer>
     </div>

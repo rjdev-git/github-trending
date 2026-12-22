@@ -13,16 +13,42 @@ function headers() {
     return h;
 }
 
-async function searchRecentRepos(days = 30, perPage = 100) {
-    const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
-    const url = `${BASE}/search/repositories?q=created:>${since}&sort=stars&order=desc&per_page=${perPage}`;
-    const res = await axios.get(url, { headers: headers(), timeout: 30000 });
-    return (res.data.items || []).map((r) => ({ ...r, topics: r.topics || [] }));
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const SEARCH_ATTEMPTS = 4;
+let lastSearchStart = 0;
+
+function retryDelay(err) {
+    const res = err.response;
+    if (!res || res.status >= 500) return 5000;
+    if (res.status !== 403 && res.status !== 429) return null; // retrying cannot help
+    const after = Number(res.headers['retry-after']);
+    if (after > 0) return after * 1000;
+    const reset = Number(res.headers['x-ratelimit-reset']) * 1000 - Date.now();
+    return Math.min(Math.max(reset + 1000, 1000), 90000) || 60000;
 }
 
-async function getRepo(fullName) {
-    const res = await axios.get(`${BASE}/repos/${fullName}`, { headers: headers(), timeout: 30000 });
-    return res.data;
+// One page of repos within a star range, most stars first. Paced to stay inside
+// GitHub's search limit: 30 requests a minute with a token, 10 without.
+async function searchByStars({ min, max, page }, { base = BASE, wait = sleep } = {}) {
+    const params = {
+        q: max === null ? `stars:>=${min}` : `stars:${min}..${max}`,
+        sort: 'stars', order: 'desc', per_page: 100, page,
+    };
+    for (let attempt = 1; ; attempt++) {
+        const spacing = process.env.GITHUB_TOKEN ? 2100 : 6500;
+        await wait(Math.max(0, lastSearchStart + spacing - Date.now()));
+        lastSearchStart = Date.now();
+        try {
+            const res = await axios.get(`${base}/search/repositories`, { params, headers: headers(), timeout: 30000 });
+            // GitHub's own query timed out: another try usually returns the full page.
+            if (res.data.incomplete_results && attempt < SEARCH_ATTEMPTS) continue;
+            return (res.data.items || []).map((r) => ({ ...r, topics: r.topics || [] }));
+        } catch (err) {
+            const delay = retryDelay(err);
+            if (delay === null || attempt === SEARCH_ATTEMPTS) throw err;
+            await wait(delay);
+        }
+    }
 }
 
 // First README chunk is enough for keyword matching and keeps memory small.
@@ -72,4 +98,4 @@ async function getReposByName(fullNames, url = `${BASE}/graphql`) {
     });
 }
 
-module.exports = { searchRecentRepos, getRepo, getReadme, getReposByName };
+module.exports = { searchByStars, getReadme, getReposByName };

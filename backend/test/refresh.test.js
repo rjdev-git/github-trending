@@ -8,6 +8,7 @@ const path = require('path');
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gt-refresh-'));
 process.env.DB_PATH = path.join(tmpDir, 'test.db');
 process.env.APP_NO_AUTOSTART = '1';
+process.env.MIN_STARS = '1';
 process.on('exit', () => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
 const { initDb, run, get, query, upsertRepo } = require('../src/db');
@@ -37,10 +38,11 @@ async function track(id, fullName, stars, capturedAt = '2026-01-01 00:00:00') {
     html_url: `https://github.com/${fullName}`, created_at: '2025-12-01T00:00:00Z', category: 'DevTools',
   });
   await run('INSERT INTO star_snapshots (repo_id, star_count, captured_at) VALUES (?, ?, ?)', [String(id), stars, capturedAt]);
+  await run('UPDATE repositories SET stars=?, stars_updated_at=? WHERE id=?', [stars, capturedAt, String(id)]);
 }
 
 async function rankedNames() {
-  return (await computeTrending(100, 'All')).repos.map((r) => r.fullName);
+  return (await computeTrending({ category: 'All', limit: 100, offset: 0 })).repos.map((r) => r.fullName);
 }
 
 test.beforeEach(async () => {
@@ -125,6 +127,7 @@ test('a failed batch stops the refresh, keeps earlier batches, and goes first ne
 });
 
 test('databases created before this change gain the unavailable column', async () => {
+  await run('DROP INDEX idx_repos_rank');
   await run('ALTER TABLE repositories DROP COLUMN unavailable');
   await initDb();
   const cols = (await query('PRAGMA table_info(repositories)')).map((c) => c.name);

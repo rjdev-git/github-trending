@@ -7,6 +7,8 @@ const DB_PATH = process.env.DB_PATH || path.join(__dirname, '..', 'trending.db')
 const SCHEMA_PATH = path.join(__dirname, '..', 'db', 'schema.sql');
 
 const db = new DatabaseSync(DB_PATH);
+// The crawler and the server write to the same file: wait for a lock instead of failing.
+db.exec('PRAGMA busy_timeout = 5000');
 
 function initDb() {
     const schema = fs.readFileSync(SCHEMA_PATH, 'utf8');
@@ -19,6 +21,20 @@ function initDb() {
     if (!columns.includes('unavailable')) {
         db.exec('ALTER TABLE repositories ADD COLUMN unavailable INTEGER NOT NULL DEFAULT 0');
     }
+    // Ranking used to read the newest snapshot of every repo; it now reads the repo row.
+    if (!columns.includes('stars')) {
+        db.exec(`
+            BEGIN;
+            ALTER TABLE repositories ADD COLUMN stars INTEGER NOT NULL DEFAULT 0;
+            ALTER TABLE repositories ADD COLUMN stars_updated_at DATETIME;
+            UPDATE repositories SET (stars, stars_updated_at) = (
+                SELECT star_count, captured_at FROM star_snapshots
+                WHERE repo_id = repositories.id ORDER BY captured_at DESC, id DESC LIMIT 1
+            ) WHERE id IN (SELECT repo_id FROM star_snapshots);
+            COMMIT;
+        `);
+    }
+    db.exec('CREATE INDEX IF NOT EXISTS idx_repos_rank ON repositories(unavailable, stars DESC, created_at DESC)');
     return Promise.resolve();
 }
 
@@ -78,11 +94,16 @@ async function setUnavailable(repoId) {
     await run('UPDATE repositories SET unavailable=1 WHERE id=?', [repoId]);
 }
 
-async function insertSnapshot(repoId, starCount) {
-    await run(
-        `INSERT INTO star_snapshots (repo_id, star_count, captured_at) VALUES (?, ?, CURRENT_TIMESTAMP)`,
-        [repoId, starCount]
+// Sets the current star count and keeps one history row per repo per UTC day.
+async function recordStars(repoId, starCount) {
+    await run('UPDATE repositories SET stars=?, stars_updated_at=CURRENT_TIMESTAMP WHERE id=?', [starCount, repoId]);
+    const today = await run(
+        `UPDATE star_snapshots SET star_count=?, captured_at=CURRENT_TIMESTAMP WHERE repo_id=? AND captured_at >= date('now')`,
+        [starCount, repoId]
     );
+    if (Number(today.changes) === 0) {
+        await run('INSERT INTO star_snapshots (repo_id, star_count) VALUES (?, ?)', [repoId, starCount]);
+    }
 }
 
 // readme_checked=1 also when the repo simply has no README, so it is not retried forever.
@@ -90,4 +111,4 @@ async function setCategory(repoId, category, readmeChecked) {
     await run('UPDATE repositories SET category=?, readme_checked=? WHERE id=?', [category, readmeChecked ? 1 : 0, repoId]);
 }
 
-module.exports = { db, initDb, query, get, run, upsertRepo, updateRepoDetails, setUnavailable, insertSnapshot, setCategory };
+module.exports = { db, initDb, query, get, run, upsertRepo, updateRepoDetails, setUnavailable, recordStars, setCategory };

@@ -1,26 +1,26 @@
-# GitHub Trending — Momentum Tracker
+# GitHub Trending — Top Projects by Stars
 
-Ranks GitHub repositories by **star velocity** (stars gained over a time window) instead of total star count, so you can see what's actually gaining momentum right now.
+Lists every public GitHub repository with at least 5,000 stars (configurable), most stars first.
 
 ## Architecture
 
-- `backend/` — Node.js + Fastify + SQLite. Crawls GitHub Search for recent repos, stores timestamped star snapshots, classifies repos into categories, and serves `/api/trending`.
-- `frontend/` — Vite + React + Tailwind CSS leaderboard UI (renaissance themed).
+- `backend/` — Node.js + Fastify + SQLite. Crawls GitHub Search by star range, stores current star counts plus one history row per repo per day, classifies repos into categories, and serves `/api/trending`.
+- `frontend/` — Vite + React + Tailwind CSS leaderboard UI.
 
 ## Features
 
 - Ranking: total **stars**, highest first (ties → newest repo).
 - Categories: **AI**, **Mobile**, **Security**, **Trading**, **DevTools**, **Education**, **Others** (keywords + README check).
-- Repo search by name; found repos are saved to the database.
+- Repo search by name, answered from the database when it can be and from GitHub otherwise; found repos are saved.
 - Pagination across the full table.
-- Crawler runs from cron three times a day (no button in the UI). Each run adds the newest repos and, with `GITHUB_TOKEN` set, refreshes every other tracked repo. Repos that are gone from GitHub are hidden.
+- Crawler runs from cron three times a day (no button in the UI). Each run covers every repo above the threshold and, with `GITHUB_TOKEN` set, refreshes every other tracked repo. Repos that are gone from GitHub are hidden.
 
 ## Prerequisites
 
-- **Node.js** >= 18 (includes npm)
+- **Node.js** >= 22.13 (includes npm; older versions lack `node:sqlite`)
 - **SQLite** — bundled via Node's built-in `node:sqlite` module (no separate install needed)
 - **Git** (optional, for cloning)
-- A GitHub **Personal Access Token** (needed in production: without it only the newest 100 repos are refreshed, and rate limits are low)
+- A GitHub **Personal Access Token** (needed in production: without it a crawl is slower and repos below the threshold are not refreshed)
 
 ## Manual Installation (Web Hosting / Production)
 
@@ -81,7 +81,9 @@ Ranks GitHub repositories by **star velocity** (stars gained over a time window)
    cd backend
    npm run worker   # crawl + snapshot (cron job on the host)
    ```
-   Schedule `npm run worker` via cron to keep snapshots fresh.
+   Schedule `npm run worker` via cron to keep star counts fresh.
+
+   `MIN_STARS` in `backend/.env` sets the threshold (default 5000). A crawl makes about one request per 100 repos, and GitHub takes about 4 seconds to answer each: expect roughly 10 minutes at 5,000 stars and 50 at 1,000.
 
 ## Setup (Local Development)
 
@@ -96,7 +98,7 @@ npm run worker         # crawl + snapshot repos
 npm run server         # http://localhost:3001
 ```
 
-Run `npm run worker` periodically (cron; three times a day on the host) to refresh star counts (one snapshot per repo per run).
+Run `npm run worker` periodically (cron; three times a day on the host) to refresh star counts.
 
 Tests: `cd backend && npm test` (node:test; uses a temp DB, never touches `trending.db`).
 
@@ -113,7 +115,8 @@ npm run build          # production build
 
 - `GET /api/health`
 - `GET /api/categories` — list of categories
-- `GET /api/trending?window=24h&category=All&limit=100&page=1&pageSize=20`
+- `GET /api/trending?category=All&page=1&pageSize=20` — `pageSize` up to 100
+- `GET /api/search?q=react`
 
 ## PWA (offline)
 

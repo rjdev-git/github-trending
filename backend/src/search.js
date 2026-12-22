@@ -1,12 +1,19 @@
-const { upsertRepo, insertSnapshot } = require('./db');
+const { upsertRepo, recordStars } = require('./db');
 const { classify } = require('./classify');
 
 const BASE = 'https://api.github.com';
 const SEARCH_WINDOW_MS = 5000; // window rejects only left > 0; exactly 5000ms elapsed is ok
 const CACHE_TTL = 5 * 60 * 1000;
 
-// shortcut: unbounded cache, fine at this traffic; revisit if public load
+const CACHE_MAX = 500;
 const searchCache = new Map();
+
+function cacheResult(q, res) {
+    searchCache.delete(q);
+    searchCache.set(q, { cachedAt: Date.now(), res });
+    // Maps keep insertion order, so the first key is the oldest entry.
+    if (searchCache.size > CACHE_MAX) searchCache.delete(searchCache.keys().next().value);
+}
 
 let lastSearchAt = 0;
 
@@ -59,10 +66,10 @@ async function saveRepos(items) {
             category: classify(r),
         };
         await upsertRepo(repo);
-        await insertSnapshot(repo.id, Number(r.stargazers_count) || 0);
+        await recordStars(repo.id, Number(r.stargazers_count) || 0);
         saved++;
     }
     return saved;
 }
 
-module.exports = { searchOnGitHub, saveRepos, canSearch, markSearched, clearCache, searchCache, CACHE_TTL };
+module.exports = { searchOnGitHub, saveRepos, canSearch, markSearched, clearCache, cacheResult, searchCache, CACHE_TTL };

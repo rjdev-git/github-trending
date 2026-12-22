@@ -6,28 +6,55 @@ const cors = require('@fastify/cors');
 const fastifyStatic = require('@fastify/static');
 const { initDb, query } = require('./db');
 const search = require('./search');
-const { classify } = require('./classify');
+const { classify, CATEGORIES } = require('./classify');
+const { minStars } = require('./config');
 
-const VALID_CATEGORIES = ['AI', 'Mobile', 'Security', 'Trading', 'DevTools', 'Education', 'Others'];
+const SEARCH_RESULTS = 5;
 
-async function computeTrending(limit, category) {
-    const repos = await query(
-        `SELECT r.*, s.star_count AS stars FROM repositories r
-         JOIN (SELECT repo_id, MAX(captured_at) AS t FROM star_snapshots GROUP BY repo_id) m
-           ON m.repo_id = r.id
-         JOIN star_snapshots s ON s.repo_id = m.repo_id AND s.captured_at = m.t
-         WHERE r.unavailable = 0
-         ORDER BY stars DESC, r.created_at DESC`,
-        []
-    );
-    const results = repos.map((repo) => ({
+function toRow(repo) {
+    return {
         id: repo.id, name: repo.name, fullName: repo.full_name,
         description: repo.description, url: repo.html_url,
-        createdAt: repo.created_at, category: repo.category, stars: Number(repo.stars),
-    }));
-    const filtered = category && category !== 'All'
-        ? results.filter((r) => r.category === category) : results;
-    return { repos: filtered.slice(0, limit), total: filtered.length };
+        createdAt: repo.created_at, category: repo.category, stars: repo.stars,
+    };
+}
+
+// Only repos at or above the crawl threshold are ranked: below it we know just the few
+// that someone searched for, so a position among them would be meaningless.
+async function computeTrending({ category, limit, offset }) {
+    const filtered = category !== 'All';
+    const where = `unavailable = 0 AND stars >= ?${filtered ? ' AND category = ?' : ''}`;
+    const params = filtered ? [minStars(), category] : [minStars()];
+    const [{ total }] = await query(`SELECT COUNT(*) AS total FROM repositories WHERE ${where}`, params);
+    const rows = await query(
+        `SELECT * FROM repositories WHERE ${where} ORDER BY stars DESC, created_at DESC, id LIMIT ? OFFSET ?`,
+        [...params, limit, offset]
+    );
+    return { repos: rows.map(toRow), total };
+}
+
+const RANKED = `SELECT *, ROW_NUMBER() OVER (ORDER BY stars DESC, created_at DESC, id) AS rank
+                FROM repositories WHERE unavailable = 0 AND stars >= ?`;
+
+async function searchRanked(name) {
+    const rows = await query(
+        `SELECT * FROM (${RANKED}) WHERE instr(lower(name), ?) > 0 ORDER BY rank LIMIT ?`,
+        [minStars(), name, SEARCH_RESULTS]
+    );
+    return rows.map((r) => ({ ...toRow(r), rank: r.rank }));
+}
+
+async function ranksOf(ids) {
+    const rows = await query(
+        `SELECT id, rank FROM (${RANKED}) WHERE id IN (${ids.map(() => '?').join(',')})`,
+        [minStars(), ...ids]
+    );
+    return new Map(rows.map((r) => [r.id, r.rank]));
+}
+
+function clampInt(value, fallback, max) {
+    const n = Math.trunc(Number(value));
+    return value === undefined || !Number.isFinite(n) ? fallback : Math.min(Math.max(n, 1), max);
 }
 
 async function main() {
@@ -56,9 +83,10 @@ async function build() {
         }
     });
 
-    app.get('/api/categories', async () => ({ categories: VALID_CATEGORIES }));
+    app.get('/api/categories', async () => ({ categories: CATEGORIES }));
 
     app.get('/api/search', async (req, reply) => {
+        if (Array.isArray(req.query.q)) return reply.code(400).send({ error: 'one query at a time' });
         const q = (req.query.q || '').trim().replace(/\s+/g, ' ').toLowerCase();
         if (!q) return reply.code(400).send({ error: 'empty query' });
         if (q.length > 200) return reply.code(400).send({ error: 'query too long' });
@@ -69,7 +97,13 @@ async function build() {
             if (Date.now() - hit.cachedAt <= search.CACHE_TTL) return hit.res;
             search.searchCache.delete(q); // stale → single delete, refetch without re-gating cooldown
         } else {
+            // We hold every repo above the threshold, so a full set of local matches is
+            // already GitHub's top answer. Only rarer names need a request to GitHub.
+            const local = await searchRanked(q);
+            const res = { q: req.query.q, count: local.length, repos: local };
+            if (local.length === SEARCH_RESULTS) return res;
             const guard = search.canSearch();
+            if (!guard.ok && local.length > 0) return res;
             if (!guard.ok) return reply.code(guard.status).send({ error: guard.msg });
         }
         // consumed even when the upstream call fails: a GitHub outage must not
@@ -79,14 +113,16 @@ async function build() {
         try {
             const items = await search.searchOnGitHub(req.query.q.trim());
             await search.saveRepos(items);
+            const ranks = await ranksOf(items.map((r) => String(r.id)));
             const rows = items.map((r) => ({
                 id: String(r.id), name: r.name, fullName: r.full_name,
                 description: r.description, url: r.html_url,
                 createdAt: r.created_at, category: classify(r), stars: r.stargazers_count,
+                rank: ranks.get(String(r.id)) ?? null,
             }));
             search.markSearched();
             const res = { q: req.query.q, count: rows.length, repos: rows };
-            search.searchCache.set(q, { cachedAt: Date.now(), res });
+            search.cacheResult(q, res);
             return res;
         } catch (e) {
             // sqlite/sql and other internals must not reach the browser
@@ -95,14 +131,11 @@ async function build() {
     });
 
     app.get('/api/trending', async (req) => {
-        const limit = Math.min(Number(req.query.limit) || 100, 100);
         const category = req.query.category || 'All';
-        const page = Math.max(Number(req.query.page) || 1, 1);
-        const pageSize = Math.min(Number(req.query.pageSize) || 20, 100);
+        const page = clampInt(req.query.page, 1, 1e6);
+        const pageSize = clampInt(req.query.pageSize, 20, 100);
 
-        const { repos, total } = await computeTrending(limit, category);
-        const start = (page - 1) * pageSize;
-        const pageRepos = repos.slice(start, start + pageSize);
+        const { repos, total } = await computeTrending({ category, limit: pageSize, offset: (page - 1) * pageSize });
 
         return {
             // constant 'all': old service-worker-cached clients keep their shape check happy
@@ -112,7 +145,8 @@ async function build() {
             page,
             pageSize,
             totalPages: Math.ceil(total / pageSize),
-            repos: pageRepos,
+            minStars: minStars(),
+            repos,
         };
     });
 
