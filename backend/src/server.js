@@ -7,26 +7,8 @@ const fastifyStatic = require('@fastify/static');
 const { initDb, query } = require('./db');
 const search = require('./search');
 const { classify } = require('./classify');
-const { spawn } = require('child_process');
 
 const VALID_CATEGORIES = ['AI', 'Mobile', 'Security', 'Trading', 'DevTools', 'Education', 'Others'];
-
-// In-memory fetch guard (single process; resets on restart), spec 2026-11-03.
-let lastFetchAt = 0;
-let inFlight = false;
-
-function canFetch(now = Date.now()) {
-    if (inFlight) return { ok: false, status: 409, msg: 'fetch already running' };
-    const left = 60000 - (now - lastFetchAt);
-    if (left > 0) return { ok: false, status: 429, msg: `next fetch in ~${Math.ceil(left / 1000)}s` };
-    return { ok: true };
-}
-function markFetched(now = Date.now()) {
-    lastFetchAt = now;
-}
-function setInFlight(value) {
-    inFlight = value;
-}
 
 async function computeTrending(limit, category) {
     const repos = await query(
@@ -34,6 +16,7 @@ async function computeTrending(limit, category) {
          JOIN (SELECT repo_id, MAX(captured_at) AS t FROM star_snapshots GROUP BY repo_id) m
            ON m.repo_id = r.id
          JOIN star_snapshots s ON s.repo_id = m.repo_id AND s.captured_at = m.t
+         WHERE r.unavailable = 0
          ORDER BY stars DESC, r.created_at DESC`,
         []
     );
@@ -75,30 +58,6 @@ async function build() {
 
     app.get('/api/categories', async () => ({ categories: VALID_CATEGORIES }));
 
-    app.post('/api/fetch', async (req, reply) => {
-        const guard = canFetch();
-        if (!guard.ok) return reply.code(guard.status).send({ error: guard.msg });
-        setInFlight(true);
-        markFetched();
-        return new Promise((resolve) => {
-            const workerPath = path.join(__dirname, 'worker.js');
-            const child = spawn(process.execPath, [workerPath], {
-                cwd: path.join(__dirname, '..'),
-                env: process.env,
-                stdio: ['ignore', 'pipe', 'pipe'],
-            });
-            let out = '';
-            let err = '';
-            child.stdout.on('data', (d) => { out += d.toString(); });
-            child.stderr.on('data', (d) => { err += d.toString(); });
-            child.on('close', (code) => {
-                setInFlight(false);
-                if (code === 0) resolve({ ok: true, output: out.trim() });
-                else reply.code(500).send({ ok: false, error: err.trim() || `exit ${code}` });
-            });
-        });
-    });
-
     app.get('/api/search', async (req, reply) => {
         const q = (req.query.q || '').trim().replace(/\s+/g, ' ').toLowerCase();
         if (!q) return reply.code(400).send({ error: 'empty query' });
@@ -114,7 +73,7 @@ async function build() {
             if (!guard.ok) return reply.code(guard.status).send({ error: guard.msg });
         }
         // consumed even when the upstream call fails: a GitHub outage must not
-        // turn retries into unthrottled quota burn (mirrors markFetched before spawn)
+        // turn retries into unthrottled quota burn
         search.markSearched();
 
         try {
@@ -169,4 +128,4 @@ if (!process.env.APP_NO_AUTOSTART) {
     });
 }
 
-module.exports = { computeTrending, canFetch, markFetched, setInFlight, build };
+module.exports = { computeTrending, build };

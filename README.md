@@ -13,14 +13,14 @@ Ranks GitHub repositories by **star velocity** (stars gained over a time window)
 - Categories: **AI**, **Mobile**, **Security**, **Trading**, **DevTools**, **Education**, **Others** (keywords + README check).
 - Repo search by name; found repos are saved to the database.
 - Pagination across the full table.
-- Crawler runs from cron three times a day (no button in the UI).
+- Crawler runs from cron three times a day (no button in the UI). Each run adds the newest repos and, with `GITHUB_TOKEN` set, refreshes every other tracked repo. Repos that are gone from GitHub are hidden.
 
 ## Prerequisites
 
 - **Node.js** >= 18 (includes npm)
 - **SQLite** — bundled via Node's built-in `node:sqlite` module (no separate install needed)
 - **Git** (optional, for cloning)
-- A GitHub **Personal Access Token** (optional but recommended) for higher API rate limits
+- A GitHub **Personal Access Token** (needed in production: without it only the newest 100 repos are refreshed, and rate limits are low)
 
 ## Manual Installation (Web Hosting / Production)
 
@@ -114,7 +114,6 @@ npm run build          # production build
 - `GET /api/health`
 - `GET /api/categories` — list of categories
 - `GET /api/trending?window=24h&category=All&limit=100&page=1&pageSize=20`
-- `POST /api/fetch` — run the worker (crawl + snapshot)
 
 ## PWA (offline)
 

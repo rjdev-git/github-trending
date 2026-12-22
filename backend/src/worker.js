@@ -3,6 +3,7 @@ require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') }
 const { initDb, upsertRepo, insertSnapshot, query, setCategory } = require('./db');
 const gh = require('./github');
 const { classify } = require('./classify');
+const { refreshTracked } = require('./refresh');
 
 // With GITHUB_TOKEN (5000/hour) one run can scan every repo; without it the
 // 60/hour core limit stops the loop early and the rest resume next run.
@@ -62,6 +63,12 @@ async function run() {
         saved++;
     }
     console.log(`Saved ${saved} repositories with star snapshots.`);
+
+    if (process.env.GITHUB_TOKEN) {
+        await refreshTracked(new Set(items.map((r) => String(r.id))));
+    } else {
+        console.log('Refresh skipped: set GITHUB_TOKEN to update repos outside this crawl.');
+    }
 
     await refineCategories();
 }

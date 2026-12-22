@@ -16,6 +16,9 @@ function initDb() {
     if (!columns.includes('readme_checked')) {
         db.exec('ALTER TABLE repositories ADD COLUMN readme_checked INTEGER NOT NULL DEFAULT 0');
     }
+    if (!columns.includes('unavailable')) {
+        db.exec('ALTER TABLE repositories ADD COLUMN unavailable INTEGER NOT NULL DEFAULT 0');
+    }
     return Promise.resolve();
 }
 
@@ -55,11 +58,24 @@ async function upsertRepo(repo) {
          VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            name=excluded.name, full_name=excluded.full_name, description=excluded.description,
-           html_url=excluded.html_url, created_at=excluded.created_at,
+           html_url=excluded.html_url, created_at=excluded.created_at, unavailable=0,
            -- a README-refined category must survive later metadata-only crawls
            category=CASE WHEN repositories.readme_checked=1 THEN repositories.category ELSE excluded.category END`,
         [repo.id, repo.name, repo.full_name, repo.description, repo.html_url, repo.created_at, repo.category || 'Others']
     );
+}
+
+// Refresh of a repo we already track: its category and creation date stay as they are.
+async function updateRepoDetails(repo) {
+    await run(
+        `UPDATE repositories SET name=?, full_name=?, description=?, html_url=?, unavailable=0 WHERE id=?`,
+        [repo.name, repo.full_name, repo.description, repo.html_url, repo.id]
+    );
+}
+
+// Hides the repo from the leaderboard; its snapshots stay in case it comes back.
+async function setUnavailable(repoId) {
+    await run('UPDATE repositories SET unavailable=1 WHERE id=?', [repoId]);
 }
 
 async function insertSnapshot(repoId, starCount) {
@@ -74,4 +90,4 @@ async function setCategory(repoId, category, readmeChecked) {
     await run('UPDATE repositories SET category=?, readme_checked=? WHERE id=?', [category, readmeChecked ? 1 : 0, repoId]);
 }
 
-module.exports = { db, initDb, query, get, run, upsertRepo, insertSnapshot, setCategory };
+module.exports = { db, initDb, query, get, run, upsertRepo, updateRepoDetails, setUnavailable, insertSnapshot, setCategory };

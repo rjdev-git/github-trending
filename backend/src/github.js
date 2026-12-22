@@ -38,4 +38,38 @@ async function getReadme(fullName) {
     return typeof res.data === 'string' ? res.data.slice(0, README_CHARS).toLowerCase() : '';
 }
 
-module.exports = { searchRecentRepos, getRepo, getReadme };
+// Current details for many repos in one GraphQL request (needs GITHUB_TOKEN).
+// Returns one answer per name, in order: found (with the repo), missing, or unknown.
+async function getReposByName(fullNames, url = `${BASE}/graphql`) {
+    const variables = {};
+    const params = [];
+    const fields = fullNames.map((fullName, i) => {
+        [variables[`o${i}`], variables[`n${i}`]] = fullName.split('/');
+        params.push(`$o${i}: String!, $n${i}: String!`);
+        return `r${i}: repository(owner: $o${i}, name: $n${i}) { ...details }`;
+    });
+    const gql = `query (${params.join(', ')}) { ${fields.join(' ')} }
+        fragment details on Repository {
+            databaseId name nameWithOwner description url stargazerCount isPrivate
+        }`;
+    const res = await axios.post(url, { query: gql, variables }, { headers: headers(), timeout: 30000 });
+    const { data, errors = [] } = res.data;
+    if (!data) throw new Error(errors.map((e) => e.message).join('; ') || 'GitHub returned no data');
+
+    const notFound = new Set(errors.filter((e) => e.type === 'NOT_FOUND' && e.path).map((e) => e.path[0]));
+    return fullNames.map((_, i) => {
+        const r = data[`r${i}`];
+        if (!r) return { status: notFound.has(`r${i}`) ? 'missing' : 'unknown' };
+        // The token may be able to see a private repo; the public leaderboard must not.
+        if (r.isPrivate) return { status: 'missing' };
+        return {
+            status: 'found',
+            repo: {
+                id: String(r.databaseId), name: r.name, full_name: r.nameWithOwner,
+                description: r.description, html_url: r.url, stars: r.stargazerCount,
+            },
+        };
+    });
+}
+
+module.exports = { searchRecentRepos, getRepo, getReadme, getReposByName };
