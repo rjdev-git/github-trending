@@ -4,7 +4,7 @@
 // Old asset entries are pruned on activate so storage stays bounded across
 // deploys (newest 20 kept).
 // shortcut: icons are SVG only; some older browsers want PNG 192/512 icons.
-const CACHE = 'gt-cache-v4';
+const CACHE = 'gt-cache-v5';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.add('/')));

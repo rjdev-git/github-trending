@@ -76,7 +76,7 @@ async function getReposByName(fullNames, url = `${BASE}/graphql`) {
     });
     const gql = `query (${params.join(', ')}) { ${fields.join(' ')} }
         fragment details on Repository {
-            databaseId name nameWithOwner description url stargazerCount isPrivate
+            databaseId name nameWithOwner description url stargazerCount isPrivate primaryLanguage { name }
         }`;
     const res = await axios.post(url, { query: gql, variables }, { headers: headers(), timeout: 30000 });
     const { data, errors = [] } = res.data;
@@ -93,6 +93,7 @@ async function getReposByName(fullNames, url = `${BASE}/graphql`) {
             repo: {
                 id: String(r.databaseId), name: r.name, full_name: r.nameWithOwner,
                 description: r.description, html_url: r.url, stars: r.stargazerCount,
+                language: r.primaryLanguage ? r.primaryLanguage.name : null,
             },
         };
     });

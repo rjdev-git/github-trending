@@ -11,11 +11,11 @@ process.env.APP_NO_AUTOSTART = '1';
 process.env.MIN_STARS = '5000';
 process.on('exit', () => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
-const { initDb, run, get, upsertRepo, recordStars } = require('../src/db');
+const { initDb, run, get, upsertRepo, recordStars, setCategory } = require('../src/db');
 const { build } = require('../src/server');
 
-async function seed(id, stars, createdAt = '2026-01-01T00:00:00Z', category = 'AI') {
-  await upsertRepo({ id, name: id, full_name: `o/${id}`, description: null, html_url: `https://github.com/o/${id}`, created_at: createdAt, category });
+async function seed(id, stars, createdAt = '2026-01-01T00:00:00Z', category = 'AI', language = null) {
+  await upsertRepo({ id, name: id, full_name: `o/${id}`, description: null, html_url: `https://github.com/o/${id}`, created_at: createdAt, category, language });
   await recordStars(id, stars);
 }
 
@@ -90,4 +90,65 @@ test('an existing database keeps its ranking when the stars column is added', as
   await run('ALTER TABLE repositories DROP COLUMN stars');
   await run('ALTER TABLE repositories DROP COLUMN stars_updated_at');
   assert.strictEqual((await list()).repos[0].stars, 8000);
+});
+
+test('language filter covers rows and total, and combines with category', async () => {
+  await seed('a', 6000, undefined, 'AI', 'Python');
+  await seed('b', 7000, undefined, 'DevTools', 'Python');
+  await seed('c', 8000, undefined, 'AI', 'C++');
+  const python = await list('language=Python');
+  assert.deepStrictEqual(python.repos.map((r) => [r.id, r.language]), [['b', 'Python'], ['a', 'Python']]);
+  assert.strictEqual(python.total, 2);
+  assert.deepStrictEqual((await list('language=Python&category=AI')).repos.map((r) => r.id), ['a']);
+  assert.deepStrictEqual((await list('language=C%2B%2B')).repos.map((r) => r.id), ['c']);
+});
+
+test('languages are listed by number of ranked repos', async () => {
+  await seed('a', 6000, undefined, 'AI', 'Go');
+  await seed('b', 6000, undefined, 'AI', 'Python');
+  await seed('c', 6000, undefined, 'AI', 'Python');
+  await seed('none', 6000);
+  await seed('small', 10, undefined, 'AI', 'Perl');
+  const app = await build();
+  const res = await app.inject({ url: '/api/languages' });
+  await app.close();
+  assert.deepStrictEqual(res.json(), { languages: [{ name: 'Python', count: 2 }, { name: 'Go', count: 1 }] });
+});
+
+test('databases created before this change gain the language column', async () => {
+  await run('ALTER TABLE repositories DROP COLUMN language');
+  await initDb();
+  await seed('a', 6000, undefined, 'AI', 'Go');
+  assert.strictEqual((await list()).repos[0].language, 'Go');
+});
+
+test('a repo in two categories is listed, and counted, under both', async () => {
+  await seed('decepticon', 22000, undefined, 'AI,Security');
+  await seed('course', 15000, undefined, 'Security');
+  await seed('model', 30000, undefined, 'AI');
+  const security = await list('category=Security');
+  assert.deepStrictEqual(security.repos.map((r) => r.id), ['decepticon', 'course']);
+  assert.deepStrictEqual(security.repos[0].categories, ['AI', 'Security']);
+  assert.strictEqual(security.total, 2);
+  assert.strictEqual((await list('category=AI')).total, 2);
+});
+
+test('a README-based category gives way once the repo itself says what it is', async () => {
+  await seed('a', 6000, undefined, 'Others');
+  await setCategory('a', 'AI', true);
+  await seed('a', 6000, undefined, 'Others');
+  assert.deepStrictEqual((await list()).repos[0].categories, ['AI']);
+  await seed('a', 6000, undefined, 'Security');
+  assert.deepStrictEqual((await list()).repos[0].categories, ['Security']);
+});
+
+test('READMEs checked under the old category rules are checked again, once', async () => {
+  await seed('a', 6000, undefined, 'Others');
+  await setCategory('a', 'Trading', true);
+  await run('PRAGMA user_version = 0');
+  await initDb();
+  assert.deepStrictEqual({ ...(await get('SELECT category, readme_checked FROM repositories')) }, { category: 'Others', readme_checked: 0 });
+  await setCategory('a', 'AI', true);
+  await initDb();
+  assert.strictEqual((await get('SELECT readme_checked AS c FROM repositories')).c, 1);
 });

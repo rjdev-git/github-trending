@@ -13,7 +13,7 @@ async function savePage(items) {
             const id = String(r.id);
             await upsertRepo({
                 id, name: r.name, full_name: r.full_name, description: r.description,
-                html_url: r.html_url, created_at: r.created_at, category: classify(r),
+                html_url: r.html_url, created_at: r.created_at, category: classify(r).join(','), language: r.language,
             });
             await recordStars(id, r.stargazers_count);
         }

@@ -10,7 +10,8 @@ Lists every public GitHub repository with at least 5,000 stars (configurable), m
 ## Features
 
 - Ranking: total **stars**, highest first (ties → newest repo).
-- Categories: **AI**, **Mobile**, **Security**, **Trading**, **DevTools**, **Education**, **Others** (keywords + README check).
+- Categories: **AI**, **Mobile**, **Security**, **Trading**, **DevTools**, **Education**, **Others** (from the name, description and topics, or the README when those say nothing). A repo can be in several.
+- Programming language filter, using the main language GitHub detects.
 - Repo search by name, answered from the database when it can be and from GitHub otherwise; found repos are saved.
 - Pagination across the full table.
 - Crawler runs from cron three times a day (no button in the UI). Each run covers every repo above the threshold and, with `GITHUB_TOKEN` set, refreshes every other tracked repo. Repos that are gone from GitHub are hidden.
@@ -85,6 +86,16 @@ Lists every public GitHub repository with at least 5,000 stars (configurable), m
 
    `MIN_STARS` in `backend/.env` sets the threshold (default 5000). A crawl makes about one request per 100 repos, and GitHub takes about 4 seconds to answer each: expect roughly 10 minutes at 5,000 stars and 50 at 1,000.
 
+## Releases
+
+GitHub Actions runs the tests, builds the frontend and starts the packaged app on every pull request. After each merge to `master`, the run also has a `github-trending-<commit>` download under **Actions → CI → Artifacts**, kept for 30 days. It is laid out for the cPanel setup above:
+
+1. Upload its contents over the Application root. It contains no `.env` or database, so yours stay as they are.
+2. If `package-lock.json` changed, run **NPM Install** in the Node.js App page.
+3. Restart the app there.
+
+To build the same folder locally: `npm ci` in both packages, `npm run build` in `frontend/`, then `scripts/bundle.sh`.
+
 ## Setup (Local Development)
 
 ### Backend
@@ -115,7 +126,8 @@ npm run build          # production build
 
 - `GET /api/health`
 - `GET /api/categories` — list of categories
-- `GET /api/trending?category=All&page=1&pageSize=20` — `pageSize` up to 100
+- `GET /api/trending?category=All&language=All&page=1&pageSize=20` — `pageSize` up to 100
+- `GET /api/languages` — languages with their number of ranked repos
 - `GET /api/search?q=react`
 
 ## PWA (offline)

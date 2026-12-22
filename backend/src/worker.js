@@ -9,7 +9,7 @@ const { minStars } = require('./config');
 
 // With GITHUB_TOKEN (5000/hour) one run can scan every repo; without it the
 // 60/hour core limit stops the loop early and the rest resume next run.
-const README_BUDGET = 100;
+const README_BUDGET = 500;
 
 async function refineCategories() {
     const pending = await query(
@@ -36,7 +36,7 @@ async function refineCategories() {
                 break;
             }
         }
-        const category = classify({ ...repo, readme });
+        const category = classify({ ...repo, readme }).join(',');
         await setCategory(repo.id, category, true);
         if (category !== 'Others') changed++;
     }

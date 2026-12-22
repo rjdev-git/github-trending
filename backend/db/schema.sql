@@ -5,11 +5,12 @@ CREATE TABLE IF NOT EXISTS repositories (
     description TEXT,
     html_url TEXT NOT NULL,
     created_at DATETIME NOT NULL,
-    category TEXT NOT NULL DEFAULT 'Others',
+    category TEXT NOT NULL DEFAULT 'Others', -- one or more, comma separated: 'AI,Security'
     readme_checked INTEGER NOT NULL DEFAULT 0,
     unavailable INTEGER NOT NULL DEFAULT 0,
     stars INTEGER NOT NULL DEFAULT 0,
-    stars_updated_at DATETIME
+    stars_updated_at DATETIME,
+    language TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_repos_category ON repositories(category);

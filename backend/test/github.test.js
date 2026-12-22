@@ -29,7 +29,7 @@ async function withServer(status, body, fn) {
 }
 
 const node = {
-  databaseId: 5, name: 'a', nameWithOwner: 'o/a', description: null, url: 'https://github.com/o/a', stargazerCount: 7, isPrivate: false,
+  databaseId: 5, name: 'a', nameWithOwner: 'o/a', description: null, url: 'https://github.com/o/a', stargazerCount: 7, isPrivate: false, primaryLanguage: { name: 'Go' },
 };
 
 test('names go as variables and answers come back in the order asked', async () => {
@@ -43,7 +43,7 @@ test('names go as variables and answers come back in the order asked', async () 
     assert.strictEqual(seen.body.variables.o1, 'o');
     assert.strictEqual(seen.body.variables.n1, 'gone');
     assert.deepStrictEqual(res, [
-      { status: 'found', repo: { id: '5', name: 'a', full_name: 'o/a', description: null, html_url: 'https://github.com/o/a', stars: 7 } },
+      { status: 'found', repo: { id: '5', name: 'a', full_name: 'o/a', description: null, html_url: 'https://github.com/o/a', stars: 7, language: 'Go' } },
       { status: 'missing' }, { status: 'unknown' }, { status: 'missing' },
     ]);
   });
@@ -109,5 +109,11 @@ test('star search gives up on a bad token instead of retrying', async () => {
   await withResponses([[401, {}, {}]], async (opts, urls) => {
     await assert.rejects(gh.searchByStars({ min: 1, max: null, page: 1 }, opts), /401/);
     assert.strictEqual(urls.length, 1);
+  });
+});
+
+test('a repo with no detected language is fine', async () => {
+  await withServer(200, { data: { r0: { ...node, primaryLanguage: null } } }, async (url) => {
+    assert.strictEqual((await gh.getReposByName(['o/a'], url))[0].repo.language, null);
   });
 });

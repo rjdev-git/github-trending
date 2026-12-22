@@ -62,3 +62,16 @@ test('an outage part way through keeps what was already found', async () => {
 test('an outage on the first request is an error, so cron reports it', async () => {
   await assert.rejects(crawlByStars({ min: 5000, search: async () => { throw new Error('GitHub API 401'); }, log: quiet }), /401/);
 });
+
+test('the crawl saves the language, and updates it when it changes', async () => {
+  const go = { ...repo(1, 9000), language: 'Go' };
+  await crawlByStars({ min: 5000, search: fakeSearch([go]), log: quiet });
+  assert.strictEqual((await get('SELECT language FROM repositories')).language, 'Go');
+  await crawlByStars({ min: 5000, search: fakeSearch([{ ...go, language: 'Rust' }]), log: quiet });
+  assert.strictEqual((await get('SELECT language FROM repositories')).language, 'Rust');
+});
+
+test('the crawl saves every category that fits', async () => {
+  await crawlByStars({ min: 5000, search: fakeSearch([{ ...repo(1, 9000), topics: ['ai', 'pentest'] }]), log: quiet });
+  assert.strictEqual((await get('SELECT category FROM repositories')).category, 'AI,Security');
+});
